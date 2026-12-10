@@ -3,7 +3,6 @@
 En port, der kun har set god kode, kan man ikke skelne fra en port, der altid siger ja.
 Derfor laver dette script en kopi af projektet, lægger én kendt fejl ind ad gangen
 og kræver, at scripts/gate.sh bliver rød, og at den bliver rød af den rigtige grund.
-Fejlene står også i docs/GATE.md under "Known-bad inputs".
 
 Kør: uv run python scripts/gate_selftest.py
 """
