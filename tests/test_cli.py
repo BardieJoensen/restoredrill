@@ -1,0 +1,164 @@
+"""Tester hele vejen igennem: kommandolinje -> drill-fil -> kopi -> check -> historik."""
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+from conftest import BACKUP_FILES, write_drill
+
+from restoredrill.cli import main
+
+
+def run_cli(tmp_path: Path, drill_file: Path) -> int:
+    """Kør `restoredrill run` med historik og sandkasse i testens egen mappe."""
+    workdir = tmp_path / "work"
+    workdir.mkdir(exist_ok=True)
+    return main(
+        ["run", str(drill_file), "--db", str(tmp_path / "history.db"), "--workdir", str(workdir)]
+    )
+
+
+def read_history(tmp_path: Path) -> tuple[list[tuple[str, int]], list[tuple[str, str, int, str]]]:
+    """Læs historikken direkte med SQL, så testen ikke stoler på koden, den tester."""
+    connection = sqlite3.connect(tmp_path / "history.db")
+    runs = connection.execute("SELECT drill, passed FROM runs").fetchall()
+    steps = connection.execute(
+        "SELECT phase, name, passed, message FROM steps ORDER BY position"
+    ).fetchall()
+    connection.close()
+    return runs, steps
+
+
+def test_run_passes_and_is_stored(
+    tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code = run_cli(tmp_path, write_drill(tmp_path))
+
+    assert exit_code == 0
+    assert "PASS" in capsys.readouterr().out
+    runs, steps = read_history(tmp_path)
+    assert runs == [("demo", 1)]
+    assert [(phase, name, passed) for phase, name, passed, _ in steps] == [
+        ("fetch", "data", 1),
+        ("check", "important files", 1),
+    ]
+
+
+def test_run_leaves_no_sandbox_and_does_not_touch_the_backup(
+    tmp_path: Path, backup_dir: Path
+) -> None:
+    run_cli(tmp_path, write_drill(tmp_path))
+
+    assert list((tmp_path / "work").iterdir()) == []
+    for name in BACKUP_FILES:
+        assert (backup_dir / name).read_text() == f"content of {name}\n"
+
+
+def test_run_fails_when_a_required_file_is_missing(
+    tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drill_file = write_drill(tmp_path, paths=["notes.txt", "db/users.sqlite"])
+
+    exit_code = run_cli(tmp_path, drill_file)
+
+    assert exit_code == 1
+    assert "FAIL" in capsys.readouterr().out
+    runs, steps = read_history(tmp_path)
+    assert runs == [("demo", 0)]
+    phase, name, passed, message = steps[1]
+    assert (phase, name, passed) == ("check", "important files", 0)
+    assert "db/users.sqlite" in message
+    assert "notes.txt" not in message
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_run_fails_when_the_backup_folder_is_gone(tmp_path: Path) -> None:
+    exit_code = run_cli(tmp_path, write_drill(tmp_path, source_path="no-such-backup"))
+
+    assert exit_code == 1
+    runs, steps = read_history(tmp_path)
+    assert runs == [("demo", 0)]
+    # Checket er ikke kørt, og et check, der ikke er kørt, må ikke tælle som bestået.
+    assert [(phase, passed) for phase, _, passed, _ in steps] == [("fetch", 0)]
+
+
+BAD_DRILL_FILES = {
+    "not toml": 'name = "demo"\n[[sources',
+    "unknown key": 'name = "demo"\ncolour = "red"\nsources = []\nchecks = []\n',
+    "no sources": 'name = "demo"\nsources = []\nchecks = []\n',
+    "unknown source kind": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "ftp"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a"]\n'
+    ),
+    "check points at unknown source": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "other"\npaths = ["a"]\n'
+    ),
+    "path leaves the sandbox": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["../../etc/passwd"]\n'
+    ),
+    "absolute check path": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["/etc/passwd"]\n'
+    ),
+    "two sources with the same name": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a"]\n'
+    ),
+}
+
+
+@pytest.mark.parametrize("text", BAD_DRILL_FILES.values(), ids=BAD_DRILL_FILES.keys())
+def test_bad_drill_file_gives_exit_2_and_a_message(
+    tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    drill_file = tmp_path / "drill.toml"
+    drill_file.write_text(text)
+
+    exit_code = run_cli(tmp_path, drill_file)
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "error" in captured.err
+    assert "Traceback" not in captured.err
+    # En ugyldig drill-fil er ikke en øvelse, så der må ikke stå noget i historikken.
+    assert not (tmp_path / "history.db").exists()
+
+
+def test_missing_drill_file_gives_exit_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code = run_cli(tmp_path, tmp_path / "does-not-exist.toml")
+
+    assert exit_code == 2
+    assert "does-not-exist.toml" in capsys.readouterr().err
+
+
+def test_missing_workdir_gives_exit_2(tmp_path: Path, backup_dir: Path) -> None:
+    drill_file = write_drill(tmp_path)
+
+    exit_code = main(["run", str(drill_file), "--workdir", str(tmp_path / "nowhere")])
+
+    assert exit_code == 2
+
+
+def test_version_flag_prints_the_version(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+
+    assert exit_info.value.code == 0
+    assert "restoredrill 0.1.0" in capsys.readouterr().out
+
+
+def test_the_shipped_example_passes(tmp_path: Path) -> None:
+    # README'en beder brugeren køre dette eksempel, så det skal blive ved med at virke.
+    example = Path(__file__).parent.parent / "examples" / "minimal" / "drill.toml"
+
+    assert run_cli(tmp_path, example) == 0

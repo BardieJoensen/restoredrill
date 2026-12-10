@@ -1,0 +1,49 @@
+[project]
+name = "restoredrill"
+version = "0.1.0"
+description = "Øver gendannelsen af en selvhostet tjeneste fra dens backups og gemmer beviset"
+readme = "README.md"
+authors = [{ name = "BardieJoensen" }]
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.14.4",
+    "rich>=15.0.0",
+]
+
+# Gør `restoredrill` til en kommando i terminalen: den kalder main() i cli.py.
+[project.scripts]
+restoredrill = "restoredrill.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.8,<0.13.0"]
+build-backend = "uv_build"
+
+# Værktøjer, der kun bruges under udvikling, og som ikke følger med pakken.
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# E/F: fejl og ubrugt kode, I: sortering af imports, UP: nyere Python-syntaks,
+# B: typiske fejlkilder (flake8-bugbear).
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pyright]
+include = ["src", "tests", "scripts"]
+typeCheckingMode = "strict"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# --strict-markers: en stavefejl i et mærke er en fejl og ikke en test, der stille udebliver.
+addopts = "--strict-markers"
+markers = [
+    "integration: tests der bruger rigtige programmer uden for Python (Docker, restic, den installerede kommando)",
+]

@@ -1,0 +1,14 @@
+# Den mindste øvelse: hent en lokal backup-mappe og tjek, at de vigtige filer er med.
+# Kør den fra projektets rod:  uv run restoredrill run examples/minimal/drill.toml
+name = "minimal"
+
+[[sources]]
+name = "data"
+kind = "local"
+path = "backup"   # relativt til denne fils mappe
+
+[[checks]]
+name = "important files"
+kind = "files"
+source = "data"
+paths = ["notes.txt", "config/settings.ini"]
