@@ -11,10 +11,11 @@ Every slice ships as one branch and one pull request (D004), and ends with a stu
   - the gate rejects the lint, type and always-pass defects in GATE.md → `uv run python scripts/gate_selftest.py` exits 0 and prints one "gate rejects" line per defect
   - the CLI on a fixture exits 0 and adds a run with two passed steps to the history → `tests/test_cli.py::test_run_passes_and_is_stored`
   - with a required file missing it exits 1 and the stored step names the file → `tests/test_cli.py::test_run_fails_when_a_required_file_is_missing`
-  - the sandbox is gone and the backup untouched after every run → `test_run_leaves_no_sandbox_and_does_not_touch_the_backup`, `tests/test_runner.py::test_sandbox_is_removed_even_when_a_check_crashes`
-  - a bad drill file gives exit 2, a message, no traceback and no history row → `tests/test_cli.py::test_bad_drill_file_gives_exit_2_and_a_message` (8 cases)
+  - the sandbox is made in the work folder, is gone after every run (also with read-only folders and after a crash) and the backup is untouched → `test_run_leaves_no_sandbox_and_does_not_touch_the_backup`, `tests/test_runner.py` (4 tests), `test_workdir_inside_the_backup_is_refused_before_anything_is_created`
+  - a link out of the restored data is not evidence → `tests/test_checks.py::test_a_link_out_of_the_restored_data_does_not_count`
+  - a bad drill file gives exit 2, a message, no traceback and no history row → `tests/test_cli.py::test_bad_drill_file_gives_exit_2_and_a_message` (8 cases), `test_drill_file_that_is_not_text_gives_exit_2`
   - the installed `restoredrill` command works → `tests/test_entrypoint.py` (tier 2)
-  - the gate runs on pre-commit (`.pre-commit-config.yaml`) and in CI (`.github/workflows/ci.yml`) → a green CI run on the pull request
+  - the gate runs on pre-commit (`.pre-commit-config.yaml`) and in CI (`.github/workflows/ci.yml`) → a green CI run on the pull request in the public repository
 
 ## Next
 
@@ -22,6 +23,8 @@ Every slice ships as one branch and one pull request (D004), and ends with a stu
   - unit tests: the validator refuses a published port, a non-internal network, a host mount outside the sandbox, host networking and privileged mode
   - integration test: a stack serving restored data passes the `http` check over the container address and the `exec` check on stdout
   - leak test: no container, network or volume of the project remains after a pass, a failed check, an `up --wait` timeout and Ctrl+C
+  - Ctrl+C and SIGTERM end with a message and exit 130, without a traceback, after teardown (deferred from the S01 review, D034)
+  - files a container wrote into the sandbox as root are still removed, or the cleanup step fails visibly (D028)
   - a Docker Desktop engine gives exit 3 with a message (unit test with a faked `docker info`)
 - [ ] S03 — user can drill a restic backup [xreview]
   - integration test: a repository made in the test is restored with `--no-lock` and passes a files check

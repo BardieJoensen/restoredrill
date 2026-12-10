@@ -8,7 +8,7 @@ One entry point runs every tier this machine can run. A missing prerequisite (uv
 
 | Tier | Where / when | Catches | Blind to | Runtime |
 |---|---|---|---|---|
-| 1 | every commit (pre-commit hook), CI | `ruff check`, `ruff format --check`, pyright, pytest unit tests: drill-file validation, checks on temp folders, compose safety validation, store, report, API with Flask's test client, `swagger.json` drift, API client and ntfy against a fake transport, CLI exit codes, no traceback on bad input | Real restic, real Docker, the built wheel and image | ~15 s |
+| 1 | every commit (pre-commit hook), CI | no skip markers in tests, `uv lock --check`, `ruff check`, `ruff format --check`, pyright, pytest unit tests: drill-file validation, checks on temp folders, compose safety validation, store, report, API with Flask's test client, `swagger.json` drift, API client and ntfy against a fake transport, CLI exit codes, no traceback on bad input | Real restic, real Docker, the built wheel and image | ~15 s |
 | 2 | `scripts/gate.sh`, CI | pytest integration tests: the installed command runs a drill; restic restore from a repository made in the test, repository unchanged afterwards, compose stack up, probe, `exec`, teardown; leak test after pass, fail, timeout and Ctrl+C; the demo passes, and fails when the backup is broken | Other Docker versions, Docker Desktop, large backups, real services | ~2 min |
 | 3 | `scripts/gate.sh` from S08, before hand-in | Clean clone into a temp folder: the README's commands run, the wheel builds and installs into a fresh environment, `docker compose up --wait` gives a healthy API and dashboard | Another person's machine; whether the README is understandable | ~3 min |
 
@@ -16,9 +16,12 @@ One entry point runs every tier this machine can run. A missing prerequisite (uv
 
 | Defect | Injected how | Must fail at |
 |---|---|---|
-| Unused import or unformatted code | append a bad line to a module | tier 1 |
+| Unused import; unformatted code | append a bad line to a module (two defects) | tier 1 |
 | Type error | function returns `str` where `int` is declared | tier 1 |
 | A check that always passes | `FilesCheck` reports pass for a missing file | tier 1 |
+| A skipped test | a `skip` marker on an existing test | tier 1 |
+| False evidence through a link | `FilesCheck` accepts a link that points outside the restored data (found in the S01 review) | tier 1 |
+| Sandbox left behind | read-only folders are not made writable before removal (found in the S01 review) | tier 1 |
 | Safety validation off | validator accepts a compose file that publishes a port | tier 1 (from S02) |
 | A secret in the output | restic password printed in an error message | tier 1 (from S03) |
 | Endpoint missing from `swagger.json` | delete one path from the file | tier 1 (from S06) |
@@ -30,6 +33,7 @@ One entry point runs every tier this machine can run. A missing prerequisite (uv
 
 ## Known blind spots
 
+- The `uv lock --check` stage and the Docker prerequisite are not in the self-test (D034). Removing either line from `gate.sh` would go unnoticed; reading the script's diff in review catches it.
 - Docker Desktop and other operating systems: no tier runs there. A second machine would catch it.
 - The dashboard's look and wording: tests only prove it renders with data, with none and with the API down. The user checks it by eye.
 - README commands are copied into the tier 3 script by hand, so the two can drift. Reading both at each release catches it.

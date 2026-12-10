@@ -82,3 +82,24 @@ Strict forces a type on every function, which is the point of session 3a and cos
 
 ## D027 — 2026-12-10 — Check paths must be relative and stay inside their source [auto]
 An absolute path or `..` in a files check would let it pass on a file that never came from the backup. That is false evidence, so the drill file is refused with exit 2.
+
+## D028 — 2026-12-10 — Cleanup is a recorded step, and a sandbox that stays behind fails the drill [auto]
+Both S01 reviews found that a read-only folder in a backup left the sandbox on disk while the drill reported a pass. Folders are now made writable before removal, and every run ends with a `cleanup` step that fails if the sandbox still exists. Left-behind restored data is a safety failure, so it must show in the history. Later slices add stack teardown to the same phase.
+
+## D029 — 2026-12-10 — A file only counts if its real location is inside the restored data [auto]
+Review finding: a symlink in a backup pointing at `/etc/hostname` let the files check pass. The check now resolves links and refuses a result outside the source's folder. Links that stay inside (`current -> v2`) still work. This completes D027.
+
+## D030 — 2026-12-10 — The work folder is checked before the sandbox is created [auto]
+Review finding: `--workdir` inside a backup created a folder in the backup before the source refused it. The check moved from `LocalSource` to the runner, runs before `mkdtemp`, and is exit 2 (wrong argument). A work folder that cannot be written is exit 3.
+
+## D031 — 2026-12-10 — The history file carries a format number [auto]
+Review finding: `CREATE TABLE IF NOT EXISTS` does nothing on an old file, so a later change of columns would break every run on an existing history. `PRAGMA user_version` is set to 1; a file with another number is refused with a message and exit 3. The number changes only when a released version's tables change.
+
+## D032 — 2026-12-10 — Skip markers are forbidden in tests [auto]
+Review finding: a test marked skip leaves the gate green without running. The gate now stops if `tests/` contains a skip or xfail marker. A test that needs Docker or restic must fail when they are missing, as the gate itself does.
+
+## D033 — 2026-12-10 — `results.py` added to the blueprint's module table [auto]
+The dataclasses for results got their own module so `store.py`, `cli.py` and `runner.py` can import them without importing each other. This is a detail inside the approved architecture, noted here because the blueprint text changed.
+
+## D034 — 2026-12-10 — Review findings deferred, not rejected [auto]
+Ctrl+C still prints a traceback (the sandbox is removed): signal handling is designed in S02 with stack teardown, and S02 now has a criterion for it. The self-test does not prove the `uv lock --check` stage or the Docker prerequisite: the first needs the network to fail for the right reason, the second is the same code path as restic. Both are listed under blind spots in GATE.md.
