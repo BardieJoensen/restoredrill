@@ -53,10 +53,42 @@ DEFECTS = [
     Defect(
         name="files check that always passes",
         file="src/restoredrill/checks.py",
-        old="if missing:",
+        old="if problems:",
         new="if False:",
         tier="1",
         expect="test_fails_and_names_every_missing_file",
+    ),
+    Defect(
+        name="unformatted code",
+        file="src/restoredrill/results.py",
+        old="",
+        new="\n\nunformatted   =   1\n",
+        tier="1",
+        expect="would be reformatted",
+    ),
+    Defect(
+        name="skipped test",
+        file="tests/test_checks.py",
+        old="def test_a_folder_does_not_count_as_a_file",
+        new='@pytest.mark.skip(reason="selftest")\ndef test_a_folder_does_not_count_as_a_file',
+        tier="1",
+        expect="skip markers are not allowed",
+    ),
+    Defect(
+        name="files check follows a link out of the sandbox",
+        file="src/restoredrill/checks.py",
+        old="if not real_file.is_relative_to(root):",
+        new="if False:",
+        tier="1",
+        expect="test_a_link_out_of_the_restored_data_does_not_count",
+    ),
+    Defect(
+        name="sandbox left behind when a folder is read-only",
+        file="src/restoredrill/runner.py",
+        old="    _unlock_folders(sandbox)\n",
+        new="",
+        tier="1",
+        expect="test_sandbox_with_a_read_only_folder_is_still_removed",
     ),
 ]
 

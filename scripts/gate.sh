@@ -11,11 +11,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-tier="all"
-if [[ "${1:-}" == "--tier" ]]; then
-    tier="${2:-}"
-fi
-if [[ "$tier" != "all" && "$tier" != "1" ]]; then
+if [[ $# -eq 0 ]]; then
+    tier="all"
+elif [[ $# -eq 2 && "$1" == "--tier" && "$2" == "1" ]]; then
+    tier="1"
+else
     echo "usage: scripts/gate.sh [--tier 1]" >&2
     exit 2
 fi
@@ -37,7 +37,13 @@ if [[ "$tier" == "all" ]]; then
     fi
 fi
 
-echo "== tier 1: lock file, lint, format, types, unit tests"
+echo "== tier 1: no skipped tests, lock file, lint, format, types, unit tests"
+# En test, der er mærket som sprunget over, kører ikke, men pytest er stadig grøn.
+# Derfor er mærkerne forbudt: en test skal enten køre eller slettes.
+if grep -rnE "mark\.(skip|xfail)|pytest\.skip|importorskip" tests/; then
+    echo "gate: skip markers are not allowed in tests" >&2
+    exit 1
+fi
 uv lock --check                         # uv.lock passer til pyproject.toml
 uv run ruff check .                     # fejl og ubrugt kode
 uv run ruff format --check .            # ens formatering
