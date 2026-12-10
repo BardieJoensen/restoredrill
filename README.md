@@ -18,7 +18,10 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Kilde: lokal mappe | ja |
 | Check: bestemte filer findes | ja |
 | Historik i SQLite | ja (gemmes; visning kommer) |
-| Kilde: restic, checks af database og kørende tjeneste, rapport, API, dashboard | på vej, se [`docs/QUEUE.md`](docs/QUEUE.md) |
+| Kilde: restic og rclone | på vej |
+| Hele tjenesten startet i en isoleret Docker-stak, med HTTP- og kommando-checks | på vej |
+| Checks af hashes og SQLite-databaser | på vej |
+| Rapport, alarm, API og dashboard | på vej |
 
 ## Prøv det
 
@@ -62,10 +65,6 @@ paths = ["notes.txt", "config/settings.ini"]
 | `src/restoredrill/results.py` | Resultatet af et trin og af en hel kørsel (dataclasses) |
 | `src/restoredrill/store.py` | Historikken (sqlite3) |
 
-Planen og begrundelserne står i [`docs/`](docs/): `BLUEPRINT.md` (hvad og hvorfor),
-`QUEUE.md` (skiverne), `GATE.md` (hvordan vi ved, at det virker) og `DECISIONS.md`
-(hvert valg og dets alternativ).
-
 ## Udvikling
 
 ```bash
@@ -74,5 +73,3 @@ uv run pre-commit install        # kør de hurtige tjek før hvert commit
 scripts/gate.sh                  # alle tjek: ruff, pyright, tests (kræver Docker og restic)
 uv run python scripts/gate_selftest.py   # bevis, at tjekkene kan fejle
 ```
-
-Projektet er bygget med hjælp fra en AI-agent. Arbejdsgangen står i [`AGENTS.md`](AGENTS.md).
