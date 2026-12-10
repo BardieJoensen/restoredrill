@@ -3,6 +3,8 @@
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from restoredrill.results import RunResult, StepResult
 from restoredrill.store import Store
 
@@ -53,6 +55,15 @@ def test_history_survives_reopening_and_ids_increase(tmp_path: Path) -> None:
     second_store.close()
 
     assert second_id == first_id + 1
+
+
+def test_store_refuses_a_history_file_in_another_format(tmp_path: Path) -> None:
+    connection = sqlite3.connect(tmp_path / "history.db")
+    connection.execute("PRAGMA user_version = 99")  # som om en nyere udgave havde lavet filen
+    connection.close()
+
+    with pytest.raises(sqlite3.DatabaseError, match="format 99"):
+        Store(tmp_path / "history.db")
 
 
 def test_store_creates_the_folder_for_the_database(tmp_path: Path) -> None:

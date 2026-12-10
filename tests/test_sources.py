@@ -33,11 +33,12 @@ def test_fetch_leaves_the_backup_as_it_was(tmp_path: Path, backup_dir: Path) -> 
     assert after == before
 
 
-def test_fetch_refuses_a_target_inside_the_backup(backup_dir: Path) -> None:
-    with pytest.raises(SourceError, match="inside"):
-        make_source(backup_dir).fetch(backup_dir / "sandbox" / "data")
+def test_fetch_reports_a_file_it_may_not_read(tmp_path: Path, backup_dir: Path) -> None:
+    secret = backup_dir / "notes.txt"
+    secret.chmod(0o000)  # ingen må læse filen, heller ikke os
 
-    assert not (backup_dir / "sandbox").exists()
+    with pytest.raises(SourceError, match="could not copy 1 item.*Permission denied"):
+        make_source(backup_dir).fetch(tmp_path / "target")
 
 
 def test_fetch_reports_a_missing_backup_folder(tmp_path: Path) -> None:

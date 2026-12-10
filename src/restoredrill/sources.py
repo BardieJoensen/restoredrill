@@ -41,13 +41,17 @@ class LocalSource(Source):
     def fetch(self, target: Path) -> str:
         if not self.path.is_dir():
             raise SourceError(f"backup folder not found: {self.path}")
-        if target.resolve().is_relative_to(self.path.resolve()):
-            # Ellers ville vi skrive i backup'en og kopiere kopien ind i sig selv.
-            raise SourceError(f"target {target} is inside the backup folder {self.path}")
         try:
             # symlinks=True kopierer et link som et link i stedet for at følge det ud af backup'en.
             shutil.copytree(self.path, target, symlinks=True)
+        except shutil.Error as error:
+            # copytree fortsætter efter en fejl og samler dem alle i en liste af
+            # (fra, til, årsag). Vi viser antallet og den første årsag.
+            reasons = [str(reason) for _, _, reason in error.args[0]]
+            raise SourceError(
+                f"could not copy {len(reasons)} item(s) from {self.path}: {reasons[0]}"
+            ) from error
         except OSError as error:
             raise SourceError(f"could not copy {self.path}: {error}") from error
         file_count = sum(1 for path in target.rglob("*") if path.is_file())
-        return f"copied {file_count} files from {self.path}"
+        return f"copied {file_count} file(s) from {self.path}"

@@ -16,7 +16,7 @@ from rich.table import Table
 
 from restoredrill.config import ConfigError, load_drill
 from restoredrill.results import RunResult
-from restoredrill.runner import run_drill
+from restoredrill.runner import SandboxError, run_drill
 from restoredrill.store import Store, default_db_path
 
 EXIT_PASSED = 0
@@ -48,7 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--workdir",
         type=Path,
         default=None,
-        help="existing folder to create the sandbox in (default: the system temp folder)",
+        help="existing folder outside the backups to create the sandbox in (default: system temp)",
     )
     return parser
 
@@ -66,14 +66,13 @@ def run_command(drill_file: Path, db_path: Path | None, workdir: Path | None) ->
 
     try:
         config = load_drill(drill_file)
-    except ConfigError as error:
+        result = run_drill(config, workdir)
+    except ConfigError as error:  # brugeren skal rette drill-filen eller et argument
         print_error(str(error))
         return EXIT_USAGE
-    if workdir is not None and not workdir.is_dir():
-        print_error(f"--workdir {workdir} is not an existing folder")
-        return EXIT_USAGE
-
-    result = run_drill(config, workdir)
+    except SandboxError as error:  # maskinen skal rettes, fx rettigheder eller en fuld disk
+        print_error(str(error))
+        return EXIT_ENVIRONMENT
     print_result(output, result)
 
     try:

@@ -41,8 +41,32 @@ class FilesCheck(Check):
         self.paths = config.paths
 
     def run(self, sandbox: Path) -> CheckOutcome:
-        root = sandbox / self.source  # runner.py lægger hver kilde i en mappe med kildens navn
-        missing = [path for path in self.paths if not (root / path).is_file()]
-        if missing:
-            return CheckOutcome(passed=False, message="missing: " + ", ".join(missing))
+        # runner.py lægger hver kilde i en mappe med kildens navn.
+        root = (sandbox / self.source).resolve()
+        problems: list[str] = []
+        for path in self.paths:
+            problem = _file_problem(root, path)
+            if problem is not None:
+                problems.append(f"{path}: {problem}")
+        if problems:
+            return CheckOutcome(passed=False, message="; ".join(problems))
         return CheckOutcome(passed=True, message=f"all {len(self.paths)} files present")
+
+
+def _file_problem(root: Path, path: str) -> str | None:
+    """Returnér hvad der er galt med filen `path` under `root`, eller None, hvis den er i orden.
+
+    resolve() følger symbolske links til den rigtige fil. En backup kan indeholde et link,
+    der peger ud af det gendannede data, fx til /etc/hostname. Den fil findes på maskinen,
+    men den kom ikke fra backup'en, så den må ikke tælle som bevis.
+    """
+    try:
+        real_file = (root / path).resolve()
+        if not real_file.is_relative_to(root):
+            return "is a link that points outside the restored data"
+        if not real_file.is_file():
+            return "missing"
+    except (OSError, RuntimeError) as error:
+        # OSError: fx et filnavn, systemet ikke kan håndtere. RuntimeError: links i ring.
+        return f"cannot be examined ({error})"
+    return None

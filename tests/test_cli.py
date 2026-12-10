@@ -41,6 +41,7 @@ def test_run_passes_and_is_stored(
     assert [(phase, name, passed) for phase, name, passed, _ in steps] == [
         ("fetch", "data", 1),
         ("check", "important files", 1),
+        ("cleanup", "sandbox", 1),
     ]
 
 
@@ -79,7 +80,7 @@ def test_run_fails_when_the_backup_folder_is_gone(tmp_path: Path) -> None:
     runs, steps = read_history(tmp_path)
     assert runs == [("demo", 0)]
     # Checket er ikke kørt, og et check, der ikke er kørt, må ikke tælle som bestået.
-    assert [(phase, passed) for phase, _, passed, _ in steps] == [("fetch", 0)]
+    assert [(phase, passed) for phase, _, passed, _ in steps] == [("fetch", 0), ("cleanup", 1)]
 
 
 BAD_DRILL_FILES = {
@@ -141,12 +142,66 @@ def test_missing_drill_file_gives_exit_2(
     assert "does-not-exist.toml" in capsys.readouterr().err
 
 
+def test_drill_file_that_is_not_text_gives_exit_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drill_file = tmp_path / "drill.toml"
+    drill_file.write_bytes(b'name = "\xff\xfe"\n')  # ikke gyldig UTF-8
+
+    assert run_cli(tmp_path, drill_file) == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
 def test_missing_workdir_gives_exit_2(tmp_path: Path, backup_dir: Path) -> None:
     drill_file = write_drill(tmp_path)
 
     exit_code = main(["run", str(drill_file), "--workdir", str(tmp_path / "nowhere")])
 
     assert exit_code == 2
+
+
+def test_workdir_inside_the_backup_is_refused_before_anything_is_created(
+    tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drill_file = write_drill(tmp_path)
+    before = sorted(backup_dir.rglob("*"))
+
+    exit_code = main(
+        ["run", str(drill_file), "--db", str(tmp_path / "history.db"), "--workdir", str(backup_dir)]
+    )
+
+    assert exit_code == 2
+    assert "inside the backup" in capsys.readouterr().err
+    assert sorted(backup_dir.rglob("*")) == before
+    assert not (tmp_path / "history.db").exists()
+
+
+def test_workdir_that_cannot_be_written_gives_exit_3(
+    tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drill_file = write_drill(tmp_path)
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o555)  # kan læses, men der kan ikke oprettes noget i den
+
+    exit_code = main(["run", str(drill_file), "--workdir", str(locked)])
+
+    assert exit_code == 3
+    assert "cannot create a sandbox" in capsys.readouterr().err
+
+
+def test_history_file_that_is_not_a_database_gives_exit_3(
+    tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "history.db").write_text("this is not a database, but it is long enough to be read")
+
+    exit_code = run_cli(tmp_path, write_drill(tmp_path))
+
+    captured = capsys.readouterr()
+    assert exit_code == 3
+    assert "could not store the run" in captured.err
+    assert "Traceback" not in captured.err
+    assert "PASS" in captured.out  # resultatet vises, selv om det ikke kunne gemmes
 
 
 def test_version_flag_prints_the_version(capsys: pytest.CaptureFixture[str]) -> None:

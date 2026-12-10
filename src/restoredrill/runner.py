@@ -6,15 +6,20 @@ det at komme tilbage?" er en del af svaret.
 """
 
 import shutil
+import stat
 import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 from restoredrill.checks import Check, FilesCheck
-from restoredrill.config import DrillConfig
+from restoredrill.config import ConfigError, DrillConfig
 from restoredrill.results import RunResult, StepResult
 from restoredrill.sources import LocalSource, Source, SourceError
+
+
+class SandboxError(Exception):
+    """Sandkassen kunne ikke oprettes, fx fordi mappen ikke kan skrives i."""
 
 
 def run_drill(config: DrillConfig, workdir: Path | None = None) -> RunResult:
@@ -23,8 +28,7 @@ def run_drill(config: DrillConfig, workdir: Path | None = None) -> RunResult:
     start = time.monotonic()
     steps: list[StepResult] = []
 
-    # mkdtemp laver en ny mappe med et tilfældigt navn, som kun den nuværende bruger kan læse.
-    sandbox = Path(tempfile.mkdtemp(prefix="restoredrill-", dir=workdir))
+    sandbox = _make_sandbox(config, workdir)
     try:
         # Listerne er skrevet med forældreklassen som type: resten af koden kender kun
         # Source og Check og er ligeglad med, hvilken underklasse der ligger i listen.
@@ -35,14 +39,75 @@ def run_drill(config: DrillConfig, workdir: Path | None = None) -> RunResult:
     finally:
         # finally kører uanset hvad: bestået, fejlet, Ctrl+C eller en uventet fejl.
         # Gendannet data kan være følsomt og må ikke blive liggende.
-        shutil.rmtree(sandbox, ignore_errors=True)
+        cleanup_start = time.monotonic()
+        removed = _remove_sandbox(sandbox)
 
+    # Oprydningen er selv et trin: kunne sandkassen ikke fjernes, er øvelsen ikke bestået,
+    # og det står i historikken i stedet for at ske i stilhed.
+    steps.append(
+        StepResult(
+            phase="cleanup",
+            name="sandbox",
+            kind="sandbox",
+            passed=removed,
+            message="sandbox removed" if removed else f"could not remove {sandbox}",
+            seconds=time.monotonic() - cleanup_start,
+        )
+    )
     return RunResult(
         drill=config.name,
         started_at=started_at,
         seconds=time.monotonic() - start,
         steps=steps,
     )
+
+
+def _make_sandbox(config: DrillConfig, workdir: Path | None) -> Path:
+    """Lav en ny, tom mappe til øvelsen, og nægt at lave den inde i en backup.
+
+    Tjekket sker, før noget bliver oprettet: selv en tom mappe inde i backup'en
+    ville være en ændring af den, og reglen er, at backup'en aldrig røres.
+    """
+    parent = workdir if workdir is not None else Path(tempfile.gettempdir())
+    if not parent.is_dir():
+        raise ConfigError(f"work folder {parent} is not an existing folder")
+    for source in config.sources:
+        if parent.resolve().is_relative_to(source.path):
+            raise ConfigError(
+                f"work folder {parent} is inside the backup of source '{source.name}' "
+                f"({source.path}); choose a folder outside it"
+            )
+    try:
+        # mkdtemp laver en mappe med et tilfældigt navn, som kun den nuværende bruger kan læse.
+        return Path(tempfile.mkdtemp(prefix="restoredrill-", dir=parent))
+    except OSError as error:
+        raise SandboxError(f"cannot create a sandbox in {parent}: {error.strerror}") from error
+
+
+def _remove_sandbox(sandbox: Path) -> bool:
+    """Slet sandkassen med alt indhold. Returnerer True, hvis den er væk bagefter."""
+    _unlock_folders(sandbox)
+    shutil.rmtree(sandbox, ignore_errors=True)
+    return not sandbox.exists()
+
+
+def _unlock_folders(folder: Path) -> None:
+    """Giv os selv fuld adgang til mappen og alle mapper under den.
+
+    En backup kan indeholde skrivebeskyttede mapper, og kopien arver rettighederne.
+    I en skrivebeskyttet mappe kan man ikke slette noget, så uden dette ville
+    sandkassen blive liggende. Funktionen kalder sig selv for hver undermappe.
+    """
+    try:
+        folder.chmod(stat.S_IRWXU)  # læse, skrive og åbne for ejeren (0o700)
+        entries = list(folder.iterdir())
+    except OSError:
+        return  # rmtree prøver alligevel, og _remove_sandbox tjekker resultatet
+    for entry in entries:
+        # Et link til en mappe springes over: chmod ville ramme det, linket peger på,
+        # og det kan ligge uden for sandkassen.
+        if entry.is_dir() and not entry.is_symlink():
+            _unlock_folders(entry)
 
 
 def _fetch_all(sources: list[Source], sandbox: Path, steps: list[StepResult]) -> bool:

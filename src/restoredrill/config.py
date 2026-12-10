@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
 class ConfigError(Exception):
-    """Drill-filen mangler, kan ikke læses eller har ugyldigt indhold."""
+    """Brugerens opsætning er forkert: drill-filen eller en mappe, der er valgt til øvelsen."""
 
 
 class StrictModel(BaseModel):
@@ -57,7 +57,8 @@ def load_drill(drill_file: Path) -> DrillConfig:
             data = tomllib.load(file)
     except OSError as error:
         raise ConfigError(f"cannot read drill file {drill_file}: {error.strerror}") from error
-    except tomllib.TOMLDecodeError as error:
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError) as error:
+        # UnicodeDecodeError: filen er ikke tekst i UTF-8, som TOML kræver.
         raise ConfigError(f"{drill_file} is not valid TOML: {error}") from error
 
     try:
