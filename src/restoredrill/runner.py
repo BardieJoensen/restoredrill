@@ -1,65 +1,185 @@
 """Kører én øvelse fra start til slut og returnerer resultatet.
 
-Rækkefølgen er: lav en sandkasse, hent hver kilde ind i den, kør hvert check,
-og fjern sandkassen igen. Hvert trin får målt sin tid, fordi "hvor længe tager
-det at komme tilbage?" er en del af svaret.
+Rækkefølgen er: lav en sandkasse, hent hver kilde ind i den, kør de checks, der kigger på
+filerne, start tjenestens stak og kør de checks, der spørger den, og fjern til sidst stakken
+og sandkassen igen. Hvert trin får målt sin tid, fordi "hvor længe tager det at komme
+tilbage?" er en del af svaret.
 """
 
 import shutil
+import signal
 import stat
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from restoredrill.checks import Check, FilesCheck
-from restoredrill.config import ConfigError, DrillConfig
+from restoredrill.checks import Check, ExecCheck, FilesCheck, HttpCheck
+from restoredrill.config import (
+    ConfigError,
+    DrillConfig,
+    ExecCheckConfig,
+    FilesCheckConfig,
+    HttpCheckConfig,
+)
 from restoredrill.results import RunResult, StepResult
 from restoredrill.sources import LocalSource, Source, SourceError
+from restoredrill.stack import Stack, StackError, check_engine
 
 
 class SandboxError(Exception):
     """Sandkassen kunne ikke oprettes, fx fordi mappen ikke kan skrives i."""
 
 
+class Interrupted(Exception):
+    """Øvelsen blev afbrudt med Ctrl+C eller SIGTERM. Beskeden siger, om oprydningen lykkedes."""
+
+
 def run_drill(config: DrillConfig, workdir: Path | None = None) -> RunResult:
-    """Kør øvelsen beskrevet i `config`. Sandkassen laves i `workdir` (ellers systemets temp)."""
+    """Kør øvelsen beskrevet i `config`. Sandkassen laves i `workdir` (ellers systemets temp).
+
+    Skal kaldes fra programmets hovedtråd, fordi oprydningen styrer signaler (se _clean_up).
+    """
     started_at = datetime.now(UTC).isoformat(timespec="seconds")
     start = time.monotonic()
     steps: list[StepResult] = []
+    interrupted = False
 
     sandbox = _make_sandbox(config, workdir)
+    stack = Stack(config.stack, sandbox) if config.stack is not None else None
     try:
-        # Listerne er skrevet med forældreklassen som type: resten af koden kender kun
-        # Source og Check og er ligeglad med, hvilken underklasse der ligger i listen.
+        if stack is not None:
+            # Før noget hentes: en maskine eller en Compose-fil, der ikke dur, skal afvises,
+            # inden der er brugt tid på at gendanne.
+            check_engine()
+            stack.validate()
+        # Listen er skrevet med forældreklassen som type: resten af koden kender kun Source
+        # og er ligeglad med, hvilken underklasse der ligger i listen. Det samme gælder Check.
         sources: list[Source] = [LocalSource(item) for item in config.sources]
-        checks: list[Check] = [FilesCheck(item) for item in config.checks]
         if _fetch_all(sources, sandbox, steps):
-            _check_all(checks, sandbox, steps)
+            _check_all(_file_checks(config, sandbox), steps)
+            if stack is not None and _start_stack(stack, steps):
+                _check_all(_stack_checks(config, stack), steps)
+    except KeyboardInterrupt:
+        # Ctrl+C eller SIGTERM (se cli.py). Der ryddes op som efter enhver anden øvelse,
+        # og først bagefter bliver afbrydelsen meldt videre.
+        interrupted = True
     finally:
-        # finally kører uanset hvad: bestået, fejlet, Ctrl+C eller en uventet fejl.
+        # finally kører uanset hvad: bestået, fejlet, afbrudt eller en uventet fejl.
         # Gendannet data kan være følsomt og må ikke blive liggende.
-        cleanup_start = time.monotonic()
-        removed = _remove_sandbox(sandbox)
+        cleanup = _clean_up(sandbox, stack)
 
-    # Oprydningen er selv et trin: kunne sandkassen ikke fjernes, er øvelsen ikke bestået,
-    # og det står i historikken i stedet for at ske i stilhed.
-    steps.append(
-        StepResult(
-            phase="cleanup",
-            name="sandbox",
-            kind="sandbox",
-            passed=removed,
-            message="sandbox removed" if removed else f"could not remove {sandbox}",
-            seconds=time.monotonic() - cleanup_start,
-        )
-    )
+    # Oprydningen er selv trin: kunne stakken eller sandkassen ikke fjernes, er øvelsen ikke
+    # bestået, og det står i historikken i stedet for at ske i stilhed.
+    steps += cleanup
+    if interrupted:
+        raise Interrupted(_interrupt_message(cleanup))
     return RunResult(
         drill=config.name,
         started_at=started_at,
         seconds=time.monotonic() - start,
         steps=steps,
     )
+
+
+def _file_checks(config: DrillConfig, sandbox: Path) -> list[Check]:
+    """Lav de checks, der kigger på filerne i sandkassen."""
+    checks: list[Check] = []
+    for item in config.checks:
+        if isinstance(item, FilesCheckConfig):
+            checks.append(FilesCheck(item, sandbox))
+    return checks
+
+
+def _stack_checks(config: DrillConfig, stack: Stack) -> list[Check]:
+    """Lav de checks, der spørger den kørende tjeneste.
+
+    load_drill() har allerede afvist en drill-fil, der har sådan et check uden en [stack].
+    """
+    checks: list[Check] = []
+    for item in config.checks:
+        if isinstance(item, HttpCheckConfig):
+            checks.append(HttpCheck(item, stack))
+        elif isinstance(item, ExecCheckConfig):
+            checks.append(ExecCheck(item, stack))
+    return checks
+
+
+def _start_stack(stack: Stack, steps: list[StepResult]) -> bool:
+    """Start stakken som et trin. Returnér False, hvis den ikke blev klar.
+
+    Uden en kørende stak er der ingen at spørge, så dens checks bliver ikke kørt, og
+    kørslen er fejlet, fordi starttrinnet står som fejlet.
+    """
+    # Reglerne tjekkes igen nu, hvor data er hentet: et link i backup'en kan føre et mount
+    # ud af sandkassen, og det kan først ses, når data ligger der.
+    stack.validate()
+    step = _stack_step("check", stack.up)
+    steps.append(step)
+    return step.passed
+
+
+def _stack_step(phase: str, action: Callable[[], str]) -> StepResult:
+    """Kør én handling på stakken (`stack.up` eller `stack.down`), og lav den til et trin.
+
+    `action` er selve metoden, givet videre uden parenteser, så den først bliver kaldt her,
+    hvor tiden måles, og en StackError bliver til et fejlet trin.
+    """
+    step_start = time.monotonic()
+    try:
+        message = action()
+        passed = True
+    except StackError as error:
+        message = str(error)
+        passed = False
+    return StepResult(
+        phase=phase,
+        name="stack",
+        kind="compose",
+        passed=passed,
+        message=message,
+        seconds=time.monotonic() - step_start,
+    )
+
+
+def _clean_up(sandbox: Path, stack: Stack | None) -> list[StepResult]:
+    """Riv stakken ned, fjern sandkassen, og returnér begge dele som trin.
+
+    Mens der ryddes op, bliver Ctrl+C og SIGTERM ignoreret. Ellers kunne et utålmodigt
+    ekstra Ctrl+C stoppe oprydningen halvvejs og efterlade containere og gendannet data.
+    Bagefter gælder de gamle signal-indstillinger igen.
+    """
+    old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    old_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        steps: list[StepResult] = []
+        if stack is not None and stack.started:
+            steps.append(_stack_step("cleanup", stack.down))
+        step_start = time.monotonic()
+        removed = _remove_sandbox(sandbox, stack)
+        steps.append(
+            StepResult(
+                phase="cleanup",
+                name="sandbox",
+                kind="sandbox",
+                passed=removed,
+                message="sandbox removed" if removed else f"could not remove {sandbox}",
+                seconds=time.monotonic() - step_start,
+            )
+        )
+        return steps
+    finally:
+        signal.signal(signal.SIGINT, old_int)
+        signal.signal(signal.SIGTERM, old_term)
+
+
+def _interrupt_message(cleanup: list[StepResult]) -> str:
+    """Beskeden til brugeren efter en afbrydelse: blev der ryddet op, eller hvad ligger tilbage?"""
+    failed = [step.message for step in cleanup if not step.passed]
+    if failed:
+        return "interrupted, and the cleanup failed: " + "; ".join(failed)
+    return "interrupted; everything the drill created has been removed"
 
 
 def _make_sandbox(config: DrillConfig, workdir: Path | None) -> Path:
@@ -84,10 +204,16 @@ def _make_sandbox(config: DrillConfig, workdir: Path | None) -> Path:
         raise SandboxError(f"cannot create a sandbox in {parent}: {error.strerror}") from error
 
 
-def _remove_sandbox(sandbox: Path) -> bool:
+def _remove_sandbox(sandbox: Path, stack: Stack | None) -> bool:
     """Slet sandkassen med alt indhold. Returnerer True, hvis den er væk bagefter."""
     _unlock_folders(sandbox)
     shutil.rmtree(sandbox, ignore_errors=True)
+    if sandbox.exists() and stack is not None:
+        # Noget blev liggende. Med en stak er det typisk filer, en container har skrevet som
+        # root. Docker giver os dem tilbage, og så prøver vi én gang til.
+        stack.take_back_sandbox()
+        _unlock_folders(sandbox)
+        shutil.rmtree(sandbox, ignore_errors=True)
     return not sandbox.exists()
 
 
@@ -139,11 +265,11 @@ def _fetch_all(sources: list[Source], sandbox: Path, steps: list[StepResult]) ->
     return True
 
 
-def _check_all(checks: list[Check], sandbox: Path, steps: list[StepResult]) -> None:
+def _check_all(checks: list[Check], steps: list[StepResult]) -> None:
     """Kør alle checks, også efter et fejlet, så rapporten viser alt, der er galt, på én gang."""
     for check in checks:
         step_start = time.monotonic()
-        outcome = check.run(sandbox)
+        outcome = check.run()
         steps.append(
             StepResult(
                 phase="check",

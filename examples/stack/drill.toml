@@ -1,0 +1,36 @@
+# En hel tjeneste: hent backup'en, start tjenesten isoleret oven på den, og spørg den.
+# Kræver Docker Engine på Linux. Kør den fra projektets rod:
+#   uv run restoredrill run examples/stack/drill.toml
+name = "stack"
+
+[[sources]]
+name = "site"
+kind = "local"
+path = "backup"
+
+[stack]
+compose_file = "compose.yml"   # relativt til denne fils mappe
+timeout_seconds = 60           # så længe må tjenesten være om at blive klar
+
+[[checks]]
+name = "files arrived"
+kind = "files"
+source = "site"
+paths = ["index.html"]
+
+# Spørger tjenesten over HTTP på containerens egen adresse. Der åbnes ingen port på maskinen.
+[[checks]]
+name = "front page"
+kind = "http"
+service = "web"
+port = 80
+path = "/"
+contains = "Restored from backup"
+
+# Kører en kommando inde i containeren og sammenligner det, den skriver, med det forventede.
+[[checks]]
+name = "page count"
+kind = "exec"
+service = "web"
+command = ["sh", "-c", "ls /www | wc -l"]
+expect_stdout = "2"

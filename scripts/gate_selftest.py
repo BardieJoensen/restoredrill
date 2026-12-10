@@ -84,10 +84,27 @@ DEFECTS = [
     Defect(
         name="sandbox left behind when a folder is read-only",
         file="src/restoredrill/runner.py",
-        old="    _unlock_folders(sandbox)\n",
-        new="",
+        # Kun det første af de to kald: det andet sker kun efter en stak.
+        old="    _unlock_folders(sandbox)\n    shutil.rmtree(sandbox, ignore_errors=True)\n    if",
+        new="    shutil.rmtree(sandbox, ignore_errors=True)\n    if",
         tier="1",
         expect="test_sandbox_with_a_read_only_folder_is_still_removed",
+    ),
+    Defect(
+        name="compose file that publishes a port is accepted",
+        file="src/restoredrill/stack.py",
+        old='if service.get("ports"):',
+        new="if False:",
+        tier="1",
+        expect="test_validator_refuses[published port]",
+    ),
+    Defect(
+        name="stack not torn down after the drill",
+        file="src/restoredrill/runner.py",
+        old="if stack is not None and stack.started:",
+        new="if False:",
+        tier="all",
+        expect="test_nothing_is_left_after_a_failed_check",
     ),
 ]
 

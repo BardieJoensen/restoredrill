@@ -45,3 +45,30 @@ paths = [{quoted}]
 """
     )
     return drill_file
+
+
+def write_stack_drill(folder: Path, compose: str, checks: str, timeout: int = 60) -> Path:
+    """Skriv en Compose-fil og en drill-fil med en [stack], der peger på den.
+
+    `checks` er TOML-teksten for øvelsens checks, og `timeout` er sekunderne, stakken
+    har til at blive klar.
+    """
+    (folder / "compose.yml").write_text(compose)
+    drill_file = folder / "drill.toml"
+    drill_file.write_text(
+        f"""
+name = "demo"
+
+[[sources]]
+name = "data"
+kind = "local"
+path = "backup"
+
+[stack]
+compose_file = "compose.yml"
+timeout_seconds = {timeout}
+
+{checks}
+"""
+    )
+    return drill_file

@@ -1,0 +1,234 @@
+"""Starter tjenesten i en isoleret Docker-stak oven på det gendannede data, og river den ned igen.
+
+Stakken er brugerens egen Compose-fil. Den må ikke kunne røre noget uden for øvelsen:
+ingen åbne porte, intet netværk med vej ud, og ingen mapper eller volumes ud over sandkassen
+og det, øvelsen selv opretter. Derfor bliver filen tjekket, før noget startes. Reglerne fanger
+det, en Compose-fil kopieret fra driften typisk indeholder. De er ikke et værn mod en fil,
+der er skrevet for at bryde ud (fx med `devices` eller `pid: host`).
+
+Compose-filen finder det gendannede data gennem miljøvariablen RESTOREDRILL_SANDBOX.
+"""
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from restoredrill import proc
+from restoredrill.config import ConfigError, StackConfig
+
+SANDBOX_VARIABLE = "RESTOREDRILL_SANDBOX"
+
+# Tidsgrænser i sekunder.
+QUICK = 30  # kommandoer, der kun spørger Docker om noget
+SLACK = 30  # det, `up` får oven i stakkens egen grænse, så Compose selv når at melde fejlen
+TEARDOWN = 120  # at fjerne stakken igen
+
+
+class StackError(Exception):
+    """Docker eller stakken gjorde ikke det, den skulle. Beskeden siger hvad.
+
+    Under et trin (start, check, nedrivning) bliver fejlen til et fejlet trin. Før øvelsen
+    er begyndt, betyder den, at maskinen ikke kan køre stakken, og programmet slutter med 3.
+    """
+
+
+def check_engine() -> None:
+    """Rejs StackError, hvis Docker mangler, ikke svarer eller er Docker Desktop.
+
+    Checks spørger containeren direkte på dens egen adresse. Det kan kun lade sig gøre på
+    Linux med Docker Engine. Docker Desktop kører containerne i en virtuel maskine, som
+    værten ikke kan nå ind i, så der ville alle http-checks fejle uden at sige hvorfor.
+    """
+    finished = _docker(["info", "--format", "{{.OperatingSystem}}"], QUICK)
+    if finished.exit_code != 0:
+        raise StackError(f"Docker does not answer: {_last_line(finished.stderr)}")
+    if "Docker Desktop" in finished.stdout:
+        raise StackError(
+            "a [stack] needs Docker Engine on Linux; "
+            "with Docker Desktop the host cannot reach a container's address"
+        )
+
+
+def safety_problems(resolved: dict[str, Any], project: str, sandbox: Path) -> list[str]:
+    """Find alt i Compose-filen, der bryder isolationen. En tom liste betyder, at den er i orden.
+
+    `resolved` er det, `docker compose config --format json` skriver: filen, efter at Compose
+    har sat variabler ind og skrevet korte former ud, så vi kun skal kende én form.
+    """
+    problems: list[str] = []
+    for key, network in resolved.get("networks", {}).items():
+        if _is_foreign(network, project):
+            problems.append(f"network '{key}' is not created for this drill")
+        elif not network.get("internal", False):
+            problems.append(f"network '{key}' is not internal, so the service could call out")
+    for key, volume in resolved.get("volumes", {}).items():
+        if _is_foreign(volume, project):
+            problems.append(f"volume '{key}' is not created for this drill")
+        elif "driver" in volume or "driver_opts" in volume:
+            # Fx et NFS-volume: det ville pege på de rigtige data og ikke på sandkassen.
+            problems.append(f"volume '{key}' sets a driver or driver options")
+    for key, service in resolved.get("services", {}).items():
+        problems += _service_problems(key, service, sandbox)
+    return problems
+
+
+def _is_foreign(item: dict[str, Any], project: str) -> bool:
+    """Sandt for et netværk eller volume, der findes i forvejen eller har fået et fast navn.
+
+    Compose kalder det, den selv opretter, <projekt>_<nøgle>, og projektnavnet er nyt for hver
+    øvelse. Alt andet kan være driftens eget, og `down --volumes` ville slette det bagefter.
+    """
+    return item.get("external", False) or not str(item.get("name")).startswith(f"{project}_")
+
+
+def _service_problems(name: str, service: dict[str, Any], sandbox: Path) -> list[str]:
+    """Reglerne for én tjeneste i Compose-filen."""
+    problems: list[str] = []
+    if service.get("ports"):
+        problems.append(f"service '{name}' publishes a port on the host")
+    if service.get("privileged", False):
+        problems.append(f"service '{name}' runs privileged")
+    network_mode = service.get("network_mode", "none")
+    if network_mode != "none":
+        problems.append(f"service '{name}' uses network mode '{network_mode}'")
+    for mount in service.get("volumes", []):
+        if mount["type"] == "bind" and not _is_inside(Path(mount["source"]), sandbox):
+            problems.append(f"service '{name}' mounts {mount['source']}, outside the sandbox")
+    return problems
+
+
+def _is_inside(path: Path, sandbox: Path) -> bool:
+    """Sandt, hvis stien ligger i sandkassen, også efter at links er fulgt.
+
+    resolve() følger links, så et link i backup'en ikke kan føre et mount ud af sandkassen.
+    """
+    return path.resolve().is_relative_to(sandbox.resolve())
+
+
+class Stack:
+    """Tjenestens Compose-stak under én øvelse: tjek, start, spørg og riv ned."""
+
+    def __init__(self, config: StackConfig, sandbox: Path) -> None:
+        self.compose_file = config.compose_file
+        self.timeout = config.timeout_seconds
+        self.sandbox = sandbox
+        # Sandkassens navn er tilfældigt og nyt for hver øvelse (restoredrill-xxxxxxxx). Som
+        # projektnavn giver det containere, netværk og volumes navne, som intet andet på
+        # maskinen har, så oprydningen kun kan ramme det, øvelsen selv har lavet.
+        self.project = sandbox.name
+        self.started = False  # sættes af up(): først derfra er der noget at rive ned
+        self.images: list[str] = []  # stakkens images, fundet af validate()
+
+    def _compose(self, arguments: list[str], timeout: float) -> proc.Finished:
+        """Kør `docker compose` for denne øvelses projekt og Compose-fil."""
+        base = ["compose", "--project-name", self.project, "--file", str(self.compose_file)]
+        return _docker(base + arguments, timeout, {SANDBOX_VARIABLE: str(self.sandbox)})
+
+    def validate(self) -> None:
+        """Rejs ConfigError, hvis Compose ikke kan læse filen, eller den bryder isolationen."""
+        finished = self._compose(["config", "--format", "json"], QUICK)
+        if finished.exit_code != 0:
+            reason = finished.stderr.strip()
+            raise ConfigError(f"compose file {self.compose_file} is not valid: {reason}")
+        resolved = json.loads(finished.stdout)
+        problems = safety_problems(resolved, self.project, self.sandbox)
+        if problems:
+            lines = "\n".join(f"  {problem}" for problem in problems)
+            raise ConfigError(f"compose file {self.compose_file} is refused:\n{lines}")
+        services = resolved["services"].values()
+        self.images = [service["image"] for service in services if "image" in service]
+
+    def up(self) -> str:
+        """Start stakken, og vent, til alle tjenester er klar. Rejser StackError ellers.
+
+        `--wait` venter på hver tjenestes healthcheck. En tjeneste uden healthcheck tæller som
+        klar, så snart dens proces kører.
+        """
+        self.started = True
+        arguments = ["up", "--wait", "--wait-timeout", str(self.timeout)]
+        finished = self._compose(arguments, self.timeout + SLACK)
+        if finished.exit_code != 0:
+            raise StackError(f"the stack did not become ready: {_last_line(finished.stderr)}")
+        return "all services are running"
+
+    def address(self, service: str) -> str:
+        """Find IP-adressen på tjenestens container på stakkens interne netværk."""
+        listed = self._compose(["ps", "--quiet", service], QUICK)
+        containers = listed.stdout.split()
+        if listed.exit_code != 0 or not containers:
+            raise StackError(f"service '{service}' has no running container")
+        # Skabelonen skriver containerens adresse på hvert af dens netværk. Vi bruger den første.
+        template = "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}"
+        inspected = _docker(["inspect", "--format", template, containers[0]], QUICK)
+        addresses = inspected.stdout.split()
+        if inspected.exit_code != 0 or not addresses:
+            raise StackError(f"service '{service}' has no address on the stack's network")
+        return addresses[0]
+
+    def exec(self, service: str, command: list[str], timeout: float) -> proc.Finished:
+        """Kør en kommando inde i tjenestens container, og returnér exit-kode og output."""
+        # -T: uden terminal, så outputtet kommer rent tilbage og kan sammenlignes.
+        return self._compose(["exec", "-T", service, *command], timeout)
+
+    def down(self) -> str:
+        """Fjern alt, stakken har lavet, og spørg Docker, om det er væk. Rejser StackError ellers.
+
+        --volumes: også dens volumes. --rmi local: også images, Compose har bygget til øvelsen.
+        --timeout 0: containerne stoppes straks, for deres data skal alligevel smides væk.
+        """
+        arguments = ["down", "--volumes", "--remove-orphans", "--rmi", "local", "--timeout", "0"]
+        finished = self._compose(arguments, TEARDOWN)
+        if finished.exit_code != 0:
+            raise StackError(f"docker compose down failed: {_last_line(finished.stderr)}")
+        remaining = self._remaining()
+        if remaining:
+            raise StackError(f"left in Docker after teardown: {', '.join(remaining)}")
+        return "containers, networks and volumes removed"
+
+    def _remaining(self) -> list[str]:
+        """Det i Docker, der stadig bærer projektets mærkat. Compose mærker alt, den opretter."""
+        found: list[str] = []
+        label = f"label=com.docker.compose.project={self.project}"
+        for kind in (["container", "ls", "--all"], ["network", "ls"], ["volume", "ls"]):
+            listed = _docker([*kind, "--quiet", "--filter", label], QUICK)
+            if listed.exit_code != 0:
+                # Kan vi ikke få svar, ved vi ikke, om det er væk, og det er ikke det samme som væk.
+                found.append(f"{kind[0]}s could not be listed")
+            found += [f"{kind[0]} {item}" for item in listed.stdout.split()]
+        return found
+
+    def take_back_sandbox(self) -> None:
+        """Gør os til ejer af alt i sandkassen igen, så det kan slettes.
+
+        En container kører som regel som root, og det, den skriver i sandkassen, ejes så af
+        root og kan ikke slettes af os. Docker kan: en engangscontainer fra et af stakkens egne
+        images (så intet skal hentes) får sandkassen og intet netværk og kører `chown` på den.
+        Har intet image en `chown`, sker der ingenting, og runner.py melder, at sandkassen
+        ikke kunne fjernes.
+        """
+        owner = f"{os.getuid()}:{os.getgid()}"
+        for image in self.images:
+            arguments = ["run", "--rm", "--network", "none", "--user", "0", "--entrypoint", "chown"]
+            arguments += ["--volume", f"{self.sandbox}:/sandbox", image, "-R", owner, "/sandbox"]
+            try:
+                if _docker(arguments, QUICK).exit_code == 0:
+                    return
+            except StackError:
+                pass  # prøv det næste image
+
+
+def _docker(
+    arguments: list[str], timeout: float, env: dict[str, str] | None = None
+) -> proc.Finished:
+    """Kør `docker` med de givne argumenter. En fejl fra proc.py bliver til en StackError."""
+    try:
+        return proc.run(["docker", *arguments], timeout, env)
+    except proc.ProcError as error:
+        raise StackError(str(error)) from error
+
+
+def _last_line(text: str) -> str:
+    """Den sidste linje med indhold. Docker skriver forløbet først og selve fejlen til sidst."""
+    lines = [line.strip() for line in text.splitlines() if line.strip() != ""]
+    return lines[-1] if lines else "no output"

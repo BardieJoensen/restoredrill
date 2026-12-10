@@ -4,9 +4,11 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from conftest import BACKUP_FILES, write_drill
+from conftest import BACKUP_FILES, write_drill, write_stack_drill
 
+from restoredrill import proc
 from restoredrill.cli import main
+from restoredrill.sources import LocalSource
 
 
 def run_cli(tmp_path: Path, drill_file: Path) -> int:
@@ -113,6 +115,34 @@ BAD_DRILL_FILES = {
         '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
         '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a"]\n'
     ),
+    "unknown check kind": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "ping"\nsource = "data"\n'
+    ),
+    "stack check without a stack": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "http"\nservice = "web"\n'
+    ),
+    "compose file that does not exist": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[stack]\ncompose_file = "no-such-compose.yml"\n'
+        '[[checks]]\nname = "c"\nkind = "http"\nservice = "web"\n'
+    ),
+    "http path without a leading slash": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[stack]\ncompose_file = "drill.toml"\n'
+        '[[checks]]\nname = "c"\nkind = "http"\nservice = "web"\npath = "status"\n'
+    ),
+    "exec check without a command": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[stack]\ncompose_file = "drill.toml"\n'
+        '[[checks]]\nname = "c"\nkind = "exec"\nservice = "web"\ncommand = []\n'
+    ),
 }
 
 
@@ -202,6 +232,60 @@ def test_history_file_that_is_not_a_database_gives_exit_3(
     assert "could not store the run" in captured.err
     assert "Traceback" not in captured.err
     assert "PASS" in captured.out  # resultatet vises, selv om det ikke kunne gemmes
+
+
+def test_docker_desktop_gives_exit_3_and_fetches_nothing(
+    tmp_path: Path,
+    backup_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands: list[list[str]] = []
+
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        commands.append(command)
+        return proc.Finished(exit_code=0, stdout="Docker Desktop\n", stderr="")
+
+    def fetch(self: LocalSource, target: Path) -> str:
+        raise AssertionError("nothing may be fetched when the stack cannot run on this machine")
+
+    monkeypatch.setattr(proc, "run", run)
+    monkeypatch.setattr(LocalSource, "fetch", fetch)
+    checks = '[[checks]]\nname = "c"\nkind = "http"\nservice = "web"\n'
+
+    exit_code = run_cli(tmp_path, write_stack_drill(tmp_path, "services: {}\n", checks))
+
+    captured = capsys.readouterr()
+    assert exit_code == 3
+    assert "Docker Desktop" in captured.err
+    assert "Traceback" not in captured.err
+    assert [command[:2] for command in commands] == [["docker", "info"]]
+    assert list((tmp_path / "work").iterdir()) == []
+    assert not (tmp_path / "history.db").exists()
+
+
+def test_interrupt_gives_exit_130_after_cleanup(
+    tmp_path: Path,
+    backup_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fetch(self: LocalSource, target: Path) -> str:
+        target.mkdir()
+        (target / "half-restored.txt").write_text("the copy was under way")
+        raise KeyboardInterrupt  # det, Python rejser, når brugeren trykker Ctrl+C
+
+    monkeypatch.setattr(LocalSource, "fetch", fetch)
+
+    exit_code = run_cli(tmp_path, write_drill(tmp_path))
+
+    captured = capsys.readouterr()
+    assert exit_code == 130
+    assert "interrupted" in captured.err
+    assert "Traceback" not in captured.err
+    assert list((tmp_path / "work").iterdir()) == []
+    # En afbrudt øvelse har hverken bestået eller fejlet, så den står ikke i historikken.
+    assert not (tmp_path / "history.db").exists()
 
 
 def test_version_flag_prints_the_version(capsys: pytest.CaptureFixture[str]) -> None:

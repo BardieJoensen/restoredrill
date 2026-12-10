@@ -10,6 +10,7 @@ from restoredrill.checks import CheckOutcome, FilesCheck
 from restoredrill.config import load_drill
 from restoredrill.results import RunResult
 from restoredrill.runner import run_drill
+from restoredrill.stack import Stack
 
 
 def make_workdir(tmp_path: Path) -> Path:
@@ -25,8 +26,8 @@ def test_sandbox_is_made_in_workdir_and_removed_even_when_a_check_crashes(
     workdir = make_workdir(tmp_path)
     seen: list[Path] = []
 
-    def crash(self: FilesCheck, sandbox: Path) -> CheckOutcome:
-        seen.append(sandbox)
+    def crash(self: FilesCheck) -> CheckOutcome:
+        seen.append(self.root.parent)  # checket kigger i <sandkasse>/<kildens navn>
         raise RuntimeError("unexpected bug in a check")
 
     monkeypatch.setattr(FilesCheck, "run", crash)
@@ -55,7 +56,7 @@ def test_sandbox_with_a_read_only_folder_is_still_removed(tmp_path: Path, backup
 def test_a_sandbox_that_cannot_be_removed_fails_the_run(
     tmp_path: Path, backup_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(sandbox: Path) -> bool:
+    def refuse(sandbox: Path, stack: Stack | None) -> bool:
         return False
 
     monkeypatch.setattr(runner, "_remove_sandbox", refuse)

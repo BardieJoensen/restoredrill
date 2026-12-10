@@ -7,7 +7,7 @@ Alle fejl ender som ConfigError med en besked, brugeren kan rette ud fra.
 
 import tomllib
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -42,12 +42,54 @@ class FilesCheckConfig(StrictModel):
     paths: list[str] = Field(min_length=1)
 
 
+class HttpCheckConfig(StrictModel):
+    """Et check af, at en tjeneste i stakken svarer på HTTP med den forventede status."""
+
+    name: str = Field(min_length=1)
+    kind: Literal["http"]
+    service: str = Field(min_length=1)  # tjenestens navn i Compose-filen
+    port: int = Field(default=80, gt=0, lt=65536)
+    path: str = Field(default="/", pattern="^/")  # skal begynde med en skråstreg
+    expect_status: int = 200
+    contains: str | None = None  # tekst, der skal stå i svaret. None: kun status tjekkes
+    timeout_seconds: float = Field(default=10, gt=0)
+
+
+class ExecCheckConfig(StrictModel):
+    """Et check, der kører en kommando inde i en af stakkens containere.
+
+    Det dækker fx "hvor mange rækker er der i tabellen?" i en hvilken som helst database.
+    """
+
+    name: str = Field(min_length=1)
+    kind: Literal["exec"]
+    service: str = Field(min_length=1)
+    command: list[str] = Field(min_length=1)  # programmet og dets argumenter, ét pr. element
+    expect_stdout: str | None = None  # None: det er nok, at kommandoen slutter med exit-kode 0
+    timeout_seconds: float = Field(default=30, gt=0)
+
+
+class StackConfig(StrictModel):
+    """Tjenestens Compose-fil, som startes isoleret oven på det gendannede data."""
+
+    compose_file: Path
+    timeout_seconds: int = Field(default=120, gt=0)  # så længe må stakken være om at blive klar
+
+
+# Et check er én af de tre slags. discriminator="kind" får Pydantic til at vælge model ud fra
+# feltet `kind`, så en fejl i et http-check ikke også bliver meldt som en fejl i de to andre.
+CheckConfig = Annotated[
+    FilesCheckConfig | HttpCheckConfig | ExecCheckConfig, Field(discriminator="kind")
+]
+
+
 class DrillConfig(StrictModel):
-    """Hele drill-filen: et navn, mindst én kilde og mindst ét check."""
+    """Hele drill-filen: et navn, mindst én kilde, måske en stak, og mindst ét check."""
 
     name: str = Field(min_length=1)
     sources: list[LocalSourceConfig] = Field(min_length=1)
-    checks: list[FilesCheckConfig] = Field(min_length=1)
+    stack: StackConfig | None = None
+    checks: list[CheckConfig] = Field(min_length=1)
 
 
 def load_drill(drill_file: Path) -> DrillConfig:
@@ -79,19 +121,35 @@ def load_drill(drill_file: Path) -> DrillConfig:
         # Så virker den samme fil fra cron, fra en anden mappe og i en test.
         source.path = (drill_file.parent / source.path).resolve()
 
+    if config.stack is not None:
+        config.stack.compose_file = (drill_file.parent / config.stack.compose_file).resolve()
+        if not config.stack.compose_file.is_file():
+            raise ConfigError(f"{drill_file}: compose file {config.stack.compose_file} not found")
+
     for check in config.checks:
-        if check.source not in source_names:
+        if isinstance(check, FilesCheckConfig):
+            _check_files_check(drill_file, check, source_names)
+        elif config.stack is None:
+            # http og exec spørger en kørende tjeneste, og uden en stak er der ingen at spørge.
             raise ConfigError(
-                f"{drill_file}: check '{check.name}' uses source '{check.source}', "
-                f"which is not defined"
+                f"{drill_file}: check '{check.name}' is of kind '{check.kind}', "
+                f"which needs a [stack] section"
             )
-        for path in check.paths:
-            if _leaves_folder(path):
-                raise ConfigError(
-                    f"{drill_file}: check '{check.name}' has path '{path}', "
-                    f"which must be relative and stay inside the source"
-                )
     return config
+
+
+def _check_files_check(drill_file: Path, check: FilesCheckConfig, source_names: list[str]) -> None:
+    """Et files-check skal pege på en kilde, der findes, og på stier inde i den."""
+    if check.source not in source_names:
+        raise ConfigError(
+            f"{drill_file}: check '{check.name}' uses source '{check.source}', which is not defined"
+        )
+    for path in check.paths:
+        if _leaves_folder(path):
+            raise ConfigError(
+                f"{drill_file}: check '{check.name}' has path '{path}', "
+                f"which must be relative and stay inside the source"
+            )
 
 
 def _leaves_folder(path: str) -> bool:

@@ -6,6 +6,7 @@ readme = "README.md"
 authors = [{ name = "BardieJoensen" }]
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.29.0",
     "pydantic>=2.14.4",
     "rich>=15.0.0",
 ]
