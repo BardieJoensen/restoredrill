@@ -9,7 +9,7 @@ One entry point runs every tier this machine can run. A missing prerequisite (uv
 | Tier | Where / when | Catches | Blind to | Runtime |
 |---|---|---|---|---|
 | 1 | every commit (pre-commit hook), CI | `ruff check`, `ruff format --check`, pyright, pytest unit tests: drill-file validation, checks on temp folders, compose safety validation, store, report, API with Flask's test client, `swagger.json` drift, API client and ntfy against a fake transport, CLI exit codes, no traceback on bad input | Real restic, real Docker, the built wheel and image | ~15 s |
-| 2 | `scripts/gate.sh`, CI | pytest integration tests: restic restore from a repository made in the test, repository unchanged afterwards, compose stack up, probe, `exec`, teardown; leak test after pass, fail, timeout and Ctrl+C; the demo passes, and fails when the backup is broken | Other Docker versions, Docker Desktop, large backups, real services | ~2 min |
+| 2 | `scripts/gate.sh`, CI | pytest integration tests: the installed command runs a drill; restic restore from a repository made in the test, repository unchanged afterwards, compose stack up, probe, `exec`, teardown; leak test after pass, fail, timeout and Ctrl+C; the demo passes, and fails when the backup is broken | Other Docker versions, Docker Desktop, large backups, real services | ~2 min |
 | 3 | `scripts/gate.sh` from S08, before hand-in | Clean clone into a temp folder: the README's commands run, the wheel builds and installs into a fresh environment, `docker compose up --wait` gives a healthy API and dashboard | Another person's machine; whether the README is understandable | ~3 min |
 
 ## Known-bad inputs (the gate must reject these)
@@ -26,7 +26,7 @@ One entry point runs every tier this machine can run. A missing prerequisite (uv
 | Backup written to | drop `--no-lock`, or write a file into the source | tier 2 (from S03) |
 | Broken backup passes | drill on the demo backup without its database exits 0 | tier 2 (from S04) |
 
-`scripts/gate-selftest.sh` injects each defect into a scratch copy and requires the gate to fail. When a real defect gets past the gate, add it here as a new row.
+`scripts/gate_selftest.py` injects each defect into a scratch copy and requires the gate to fail with the expected message, after first requiring the unchanged copy to be green. It also proves that the gate stops when restic is missing. Rows marked "from Sxx" are added to the script in that slice. When a real defect gets past the gate, add it here as a new row.
 
 ## Known blind spots
 

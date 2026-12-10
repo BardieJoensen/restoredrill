@@ -64,3 +64,21 @@ In `~/Nextcloud/School/KEA/4.semester/Python/study/`, in English like the fredag
 
 ## D021 — 2026-12-10 — The repository lives in `~/fall2026/restoredrill` [auto]
 Next to the earlier course work, not in Nextcloud, which would sync `.venv` and `.git`.
+
+## D022 — 2026-12-10 — The pre-commit framework runs the fast gate [auto]
+Chose `pre-commit` with one local hook over a hand-made `.git/hooks` file: session 2 introduced it, and its configuration is a tracked file, so a clone gets the same hook with `uv run pre-commit install`.
+
+## D023 — 2026-12-10 — The gate self-test is a Python script [auto]
+`scripts/gate_selftest.py` instead of the `gate-selftest.sh` named in the first plan. Replacing text in a file and comparing output is clearer in Python than in bash, and it is the language the student is examined in. Each defect also names a text that must appear in the gate's output, so a red gate for the wrong reason does not count.
+
+## D024 — 2026-12-10 — Relative paths in a drill file count from the file's own folder [auto]
+Not from the folder the command is run in. The same drill file then works from cron, from another folder and in tests. Docker Compose does the same.
+
+## D025 — 2026-12-10 — A failed fetch stops the drill; a failed check does not [auto]
+Checks on data that never arrived would only add noise, and the failed fetch step already fails the run. After a failed check the rest still run, so one drill shows everything that is wrong.
+
+## D026 — 2026-12-10 — pyright in strict mode, `uv_build` as build backend [auto]
+Strict forces a type on every function, which is the point of session 3a and costs nothing in a new code base. `uv_build` is what `uv init --package` (session 8) sets up; hatchling from session 2 would work equally well.
+
+## D027 — 2026-12-10 — Check paths must be relative and stay inside their source [auto]
+An absolute path or `..` in a files check would let it pass on a file that never came from the backup. That is false evidence, so the drill file is refused with exit 2.

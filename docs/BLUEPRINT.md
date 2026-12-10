@@ -53,6 +53,7 @@ Package `restoredrill` (src layout):
 | `checks.py` | `Check` base class; `FilesCheck`, `SqliteCheck`, `HttpCheck`, `ExecCheck` |
 | `stack.py` | Compose wrapper: safety validation, `up --wait`, container address, `exec`, `down -v` |
 | `proc.py` | The one `subprocess` wrapper: timeout, exit code, captured output, typed error |
+| `results.py` | Dataclasses for the result of a step and of a run |
 | `store.py` | `sqlite3` history: runs and their steps |
 | `report.py` | Dated Markdown evidence report for one run |
 | `notify.py` | ntfy message through httpx |
