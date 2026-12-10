@@ -1,0 +1,10 @@
+# Kører de hurtige tjek før hvert commit. Slå til én gang med: uv run pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: gate
+        name: gate (tier 1)
+        entry: scripts/gate.sh --tier 1
+        language: system        # brug de programmer, der allerede er på maskinen
+        pass_filenames: false   # porten tjekker hele projektet, ikke kun de ændrede filer
+        always_run: true
