@@ -6,16 +6,7 @@ Every slice ships as one branch and one pull request (D004), and ends with a stu
 
 ## Now
 
-- [ ] S01 — walking skeleton: `restoredrill run` copies a local source into a sandbox, runs a files check, stores the run and prints a table [xreview]
-  - `scripts/gate.sh` runs every tier and exits non-zero on a missing prerequisite → `scripts/gate_selftest.py`, line "gate stops when restic is missing"
-  - the gate rejects the lint, type and always-pass defects in GATE.md → `uv run python scripts/gate_selftest.py` exits 0 and prints one "gate rejects" line per defect
-  - the CLI on a fixture exits 0 and adds a run with two passed steps to the history → `tests/test_cli.py::test_run_passes_and_is_stored`
-  - with a required file missing it exits 1 and the stored step names the file → `tests/test_cli.py::test_run_fails_when_a_required_file_is_missing`
-  - the sandbox is made in the work folder, is gone after every run (also with read-only folders and after a crash) and the backup is untouched → `test_run_leaves_no_sandbox_and_does_not_touch_the_backup`, `tests/test_runner.py` (4 tests), `test_workdir_inside_the_backup_is_refused_before_anything_is_created`
-  - a link out of the restored data is not evidence → `tests/test_checks.py::test_a_link_out_of_the_restored_data_does_not_count`
-  - a bad drill file gives exit 2, a message, no traceback and no history row → `tests/test_cli.py::test_bad_drill_file_gives_exit_2_and_a_message` (8 cases), `test_drill_file_that_is_not_text_gives_exit_2`
-  - the installed `restoredrill` command works → `tests/test_entrypoint.py` (tier 2)
-  - the gate runs on pre-commit (`.pre-commit-config.yaml`) and in CI (`.github/workflows/ci.yml`) → a green CI run on the pull request in the public repository
+- [ ] S02 — see the first entry under Next
 
 ## Next
 
@@ -63,3 +54,13 @@ Every slice ships as one branch and one pull request (D004), and ends with a stu
 - [ ] S11 — user can install it with `uvx` from TestPyPI
 
 ## Done
+- [x] S01 — walking skeleton (2026-12-10, 83eae9f, D022–D034): `restoredrill run` copies a local source into a sandbox, runs a files check, stores the run and prints a table [xreview]
+  - `scripts/gate.sh` runs every tier and exits non-zero on a missing prerequisite → `scripts/gate_selftest.py`, line "gate stops when restic is missing"
+  - the gate rejects the lint, type and always-pass defects in GATE.md → `uv run python scripts/gate_selftest.py` exits 0 and prints one "gate rejects" line per defect
+  - the CLI on a fixture exits 0 and adds a run with two passed steps to the history → `tests/test_cli.py::test_run_passes_and_is_stored`
+  - with a required file missing it exits 1 and the stored step names the file → `tests/test_cli.py::test_run_fails_when_a_required_file_is_missing`
+  - the sandbox is made in the work folder, is gone after every run (also with read-only folders and after a crash) and the backup is untouched → `test_run_leaves_no_sandbox_and_does_not_touch_the_backup`, `tests/test_runner.py` (4 tests), `test_workdir_inside_the_backup_is_refused_before_anything_is_created`
+  - a link out of the restored data is not evidence → `tests/test_checks.py::test_a_link_out_of_the_restored_data_does_not_count`
+  - a bad drill file gives exit 2, a message, no traceback and no history row → `tests/test_cli.py::test_bad_drill_file_gives_exit_2_and_a_message` (8 cases), `test_drill_file_that_is_not_text_gives_exit_2`
+  - the installed `restoredrill` command works → `tests/test_entrypoint.py` (tier 2)
+  - the gate runs on pre-commit (`.pre-commit-config.yaml`) and in CI (`.github/workflows/ci.yml`) → a green CI run on the pull request in the public repository
