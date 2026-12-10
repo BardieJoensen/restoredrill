@@ -3,7 +3,7 @@
 Exit-koden er programmets svar til cron og scripts:
 0 = øvelsen bestod, 1 = øvelsen fejlede, 2 = drill-filen eller argumenterne er forkerte,
 3 = noget i omgivelserne mangler eller virker ikke (fx Docker, eller historikken kan ikke
-skrives), 130 = øvelsen blev afbrudt med Ctrl+C eller SIGTERM.
+skrives), 130 = øvelsen blev afbrudt med Ctrl+C, SIGTERM eller SIGHUP.
 """
 
 import argparse
@@ -18,7 +18,7 @@ from rich.table import Table
 
 from restoredrill.config import ConfigError, load_drill
 from restoredrill.results import RunResult
-from restoredrill.runner import Interrupted, SandboxError, run_drill
+from restoredrill.runner import STOP_SIGNALS, Interrupted, SandboxError, run_drill
 from restoredrill.stack import StackError
 from restoredrill.store import Store, default_db_path
 
@@ -60,11 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Programmets indgang. Returnerer exit-koden; argv=None betyder "læs sys.argv"."""
     args = build_parser().parse_args(argv)
-    # Ctrl+C (SIGINT) rejser KeyboardInterrupt i Python. SIGTERM, som `kill`, systemd og
-    # `docker stop` sender, ville derimod slå programmet ihjel på stedet, uden oprydning.
-    # Begge får her den samme behandling, så en øvelse altid når at rydde op efter sig.
-    signal.signal(signal.SIGINT, signal.default_int_handler)
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    # Ctrl+C (SIGINT) rejser KeyboardInterrupt i Python. SIGTERM (fra `kill` og systemd) og
+    # SIGHUP (terminalen eller ssh-forbindelsen blev lukket) ville derimod slå programmet
+    # ihjel på stedet, uden oprydning. Alle tre får her den samme behandling, så en øvelse
+    # altid når at rydde op efter sig.
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.default_int_handler)
     try:
         # Der findes kun kommandoen "run" indtil videre, og argparse afviser alt andet.
         return run_command(args.drill_file, args.db, args.workdir)

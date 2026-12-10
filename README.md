@@ -20,7 +20,7 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Check: bestemte filer findes | ja |
 | Hele tjenesten startet i en isoleret Docker-stak | ja (Docker Engine på Linux) |
 | Check: tjenesten svarer på HTTP; en kommando i containeren giver det forventede | ja |
-| Oprydning efter bestået, fejlet, timeout, Ctrl+C og SIGTERM | ja |
+| Oprydning efter bestået, fejlet, timeout, Ctrl+C, SIGTERM og lukket terminal | ja |
 | Historik i SQLite | ja (gemmes; visning kommer) |
 | Kilde: restic og rclone | på vej |
 | Checks af hashes og SQLite-databaser | på vej |
@@ -39,8 +39,8 @@ uv run restoredrill run examples/stack/drill.toml     # en hel tjeneste (kræver
 
 Exit-koden er svaret til cron og scripts: `0` øvelsen bestod, `1` øvelsen fejlede,
 `2` drill-filen, Compose-filen eller argumenterne er forkerte, `3` noget i omgivelserne
-mangler (fx Docker), `130` øvelsen blev afbrudt med Ctrl+C eller SIGTERM. Også efter en
-afbrydelse bliver stakken og sandkassen fjernet, før programmet slutter.
+mangler (fx Docker), `130` øvelsen blev afbrudt (Ctrl+C, SIGTERM eller en lukket terminal).
+Også efter en afbrydelse bliver stakken og sandkassen fjernet, før programmet slutter.
 
 ## En drill-fil
 
@@ -112,7 +112,8 @@ noget startes, hvis den:
 - bruger et netværk, der ikke er `internal: true`, eller som ikke er oprettet til øvelsen
   (`external` eller et fast `name`),
 - bruger værtens netværk eller en anden `network_mode`, eller kører `privileged`,
-- mounter en mappe uden for sandkassen, også gennem et link i backup'en,
+- mounter en mappe uden for sandkassen, også gennem et link i backup'en, eller låner en
+  anden containers volumes (`volumes_from: container:...`),
 - bruger et volume, der findes i forvejen (`external` eller et fast `name`), eller som
   har en `driver` eller `driver_opts`.
 
@@ -123,7 +124,9 @@ stakkens egne images). Kan noget ikke fjernes, fejler øvelsen på oprydningstri
 for at lade det ligge i stilhed.
 
 Reglerne fanger det, en Compose-fil kopieret fra driften typisk indeholder. De er ikke et
-værn mod en fil, der er skrevet for at bryde ud.
+værn mod en fil, der er skrevet for at bryde ud: `devices`, `pid: host` og lignende bliver
+ikke undersøgt, og et image, der bygges (`build`), har netværk, mens det bygges. Filer fra
+`configs` og `secrets` er tilladt, fordi de er indstillinger, som tjenesten kun kan læse.
 
 Staks-øvelser kræver Docker Engine på Linux. Docker Desktop (macOS, Windows) kan ikke nå en
 containers adresse fra værten, så dér stopper øvelsen med exit 3 og en besked.

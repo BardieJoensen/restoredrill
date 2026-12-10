@@ -4,7 +4,8 @@ Stakken er brugerens egen Compose-fil. Den må ikke kunne røre noget uden for �
 ingen åbne porte, intet netværk med vej ud, og ingen mapper eller volumes ud over sandkassen
 og det, øvelsen selv opretter. Derfor bliver filen tjekket, før noget startes. Reglerne fanger
 det, en Compose-fil kopieret fra driften typisk indeholder. De er ikke et værn mod en fil,
-der er skrevet for at bryde ud (fx med `devices` eller `pid: host`).
+der er skrevet for at bryde ud (fx med `devices` eller `pid: host`). Filer fra `configs` og
+`secrets` er tilladt: de er indstillinger, og Compose giver dem kun til læsning.
 
 Compose-filen finder det gendannede data gennem miljøvariablen RESTOREDRILL_SANDBOX.
 """
@@ -22,7 +23,7 @@ SANDBOX_VARIABLE = "RESTOREDRILL_SANDBOX"
 # Tidsgrænser i sekunder.
 QUICK = 30  # kommandoer, der kun spørger Docker om noget
 SLACK = 30  # det, `up` får oven i stakkens egen grænse, så Compose selv når at melde fejlen
-TEARDOWN = 120  # at fjerne stakken igen
+TEARDOWN = 120  # at fjerne stakken igen, og at tage sandkassens filer tilbage
 
 
 class StackError(Exception):
@@ -92,6 +93,10 @@ def _service_problems(name: str, service: dict[str, Any], sandbox: Path) -> list
     network_mode = service.get("network_mode", "none")
     if network_mode != "none":
         problems.append(f"service '{name}' uses network mode '{network_mode}'")
+    for origin in service.get("volumes_from", []):
+        # "container:<navn>" er en container uden for stakken, og dens volumes er dens rigtige data.
+        if origin.startswith("container:"):
+            problems.append(f"service '{name}' takes volumes from '{origin}', outside the stack")
     for mount in service.get("volumes", []):
         if mount["type"] == "bind" and not _is_inside(Path(mount["source"]), sandbox):
             problems.append(f"service '{name}' mounts {mount['source']}, outside the sandbox")
@@ -110,6 +115,7 @@ class Stack:
     """Tjenestens Compose-stak under én øvelse: tjek, start, spørg og riv ned."""
 
     def __init__(self, config: StackConfig, sandbox: Path) -> None:
+        """Husk Compose-filen, tidsgrænsen og sandkassen. Der startes ikke noget her."""
         self.compose_file = config.compose_file
         self.timeout = config.timeout_seconds
         self.sandbox = sandbox
@@ -203,19 +209,23 @@ class Stack:
 
         En container kører som regel som root, og det, den skriver i sandkassen, ejes så af
         root og kan ikke slettes af os. Docker kan: en engangscontainer fra et af stakkens egne
-        images (så intet skal hentes) får sandkassen og intet netværk og kører `chown` på den.
-        Har intet image en `chown`, sker der ingenting, og runner.py melder, at sandkassen
-        ikke kunne fjernes.
+        images (--pull never: intet bliver hentet) får sandkassen og intet netværk og kører
+        `chown` på den. Lykkes det ikke, melder runner.py, at sandkassen ikke kunne fjernes.
         """
         owner = f"{os.getuid()}:{os.getgid()}"
         for image in self.images:
-            arguments = ["run", "--rm", "--network", "none", "--user", "0", "--entrypoint", "chown"]
+            # Navnet begynder med projektets, så containeren kan findes, hvis den bliver hængende.
+            arguments = ["run", "--rm", "--name", f"{self.project}-chown", "--pull", "never"]
+            arguments += ["--network", "none", "--user", "0", "--entrypoint", "chown"]
             arguments += ["--volume", f"{self.sandbox}:/sandbox", image, "-R", owner, "/sandbox"]
             try:
-                if _docker(arguments, QUICK).exit_code == 0:
-                    return
+                # Mange filer tager tid, så grænsen er den lange og ikke den til hurtige spørgsmål.
+                finished = _docker(arguments, TEARDOWN)
             except StackError:
-                pass  # prøv det næste image
+                return  # tiden gik, eller Docker svarer ikke: et image mere ændrer ikke på det
+            if finished.exit_code == 0:
+                return
+            # Ellers har dette image ingen `chown`, og det næste bliver prøvet.
 
 
 def _docker(

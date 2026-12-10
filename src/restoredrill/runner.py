@@ -27,13 +27,17 @@ from restoredrill.results import RunResult, StepResult
 from restoredrill.sources import LocalSource, Source, SourceError
 from restoredrill.stack import Stack, StackError, check_engine
 
+# Signalerne, der beder programmet stoppe: Ctrl+C, `kill`/systemd, og en terminal eller
+# ssh-forbindelse, der bliver lukket.
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
 
 class SandboxError(Exception):
     """Sandkassen kunne ikke oprettes, fx fordi mappen ikke kan skrives i."""
 
 
 class Interrupted(Exception):
-    """Øvelsen blev afbrudt med Ctrl+C eller SIGTERM. Beskeden siger, om oprydningen lykkedes."""
+    """Øvelsen blev afbrudt af et af STOP_SIGNALS. Beskeden siger, om oprydningen lykkedes."""
 
 
 def run_drill(config: DrillConfig, workdir: Path | None = None) -> RunResult:
@@ -62,7 +66,7 @@ def run_drill(config: DrillConfig, workdir: Path | None = None) -> RunResult:
             if stack is not None and _start_stack(stack, steps):
                 _check_all(_stack_checks(config, stack), steps)
     except KeyboardInterrupt:
-        # Ctrl+C eller SIGTERM (se cli.py). Der ryddes op som efter enhver anden øvelse,
+        # Et af STOP_SIGNALS (se cli.py). Der ryddes op som efter enhver anden øvelse,
         # og først bagefter bliver afbrydelsen meldt videre.
         interrupted = True
     finally:
@@ -146,12 +150,12 @@ def _stack_step(phase: str, action: Callable[[], str]) -> StepResult:
 def _clean_up(sandbox: Path, stack: Stack | None) -> list[StepResult]:
     """Riv stakken ned, fjern sandkassen, og returnér begge dele som trin.
 
-    Mens der ryddes op, bliver Ctrl+C og SIGTERM ignoreret. Ellers kunne et utålmodigt
-    ekstra Ctrl+C stoppe oprydningen halvvejs og efterlade containere og gendannet data.
+    Mens der ryddes op, bliver STOP_SIGNALS ignoreret. Ellers kunne et utålmodigt ekstra
+    Ctrl+C stoppe oprydningen halvvejs og efterlade containere og gendannet data.
     Bagefter gælder de gamle signal-indstillinger igen.
     """
-    old_int = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    old_term = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    # signal.signal() returnerer den indstilling, der gjaldt før, så den kan sættes tilbage.
+    old_handlers = [signal.signal(number, signal.SIG_IGN) for number in STOP_SIGNALS]
     try:
         steps: list[StepResult] = []
         if stack is not None and stack.started:
@@ -170,8 +174,8 @@ def _clean_up(sandbox: Path, stack: Stack | None) -> list[StepResult]:
         )
         return steps
     finally:
-        signal.signal(signal.SIGINT, old_int)
-        signal.signal(signal.SIGTERM, old_term)
+        for number, handler in zip(STOP_SIGNALS, old_handlers, strict=True):
+            signal.signal(number, handler)
 
 
 def _interrupt_message(cleanup: list[StepResult]) -> str:

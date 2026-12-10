@@ -281,7 +281,7 @@ def test_interrupt_gives_exit_130_after_cleanup(
 
     captured = capsys.readouterr()
     assert exit_code == 130
-    assert "interrupted" in captured.err
+    assert "interrupted; everything the drill created has been removed" in captured.err
     assert "Traceback" not in captured.err
     assert list((tmp_path / "work").iterdir()) == []
     # En afbrudt øvelse har hverken bestået eller fejlet, så den står ikke i historikken.

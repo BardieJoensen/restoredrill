@@ -49,6 +49,7 @@ class FilesCheck(Check):
         self.paths = config.paths
 
     def run(self) -> CheckOutcome:
+        """Bestået, hvis alle stierne findes som filer inde i det gendannede data."""
         root = self.root.resolve()
         problems: list[str] = []
         for path in self.paths:
@@ -97,6 +98,7 @@ class HttpCheck(Check):
         self.timeout = config.timeout_seconds
 
     def run(self) -> CheckOutcome:
+        """Bestået, hvis tjenesten svarer med den forventede status og den forventede tekst."""
         try:
             # Containerens egen adresse på stakkens lukkede netværk: ingen port åbnes på maskinen.
             url = f"http://{self.stack.address(self.service)}:{self.port}{self.path}"
@@ -127,6 +129,7 @@ class ExecCheck(Check):
         self.timeout = config.timeout_seconds
 
     def run(self) -> CheckOutcome:
+        """Bestået, hvis kommandoen slutter med exit-kode 0 og skriver det forventede."""
         try:
             finished = self.stack.exec(self.service, self.command, self.timeout)
         except StackError as error:

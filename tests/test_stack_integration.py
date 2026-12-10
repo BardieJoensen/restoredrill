@@ -40,7 +40,8 @@ networks:
     internal: true
 """
 
-# En webserver oven på det gendannede data, med et volume, så oprydningen også har et at fjerne.
+# En webserver oven på det gendannede data. Den har et volume med navn og et uden, så
+# oprydningen har begge slags at fjerne.
 WEB = f"""
 services:
   web:
@@ -49,6 +50,7 @@ services:
     volumes:
       - ${{RESTOREDRILL_SANDBOX}}/data:/www
       - scratch:/scratch
+      - /unnamed
 {HEALTHCHECK}
 volumes:
   scratch: {{}}
@@ -94,6 +96,18 @@ def docker_list(kind: str) -> list[str]:
         check=True,
     )
     return [f"{kind} {line}" for line in completed.stdout.split()]
+
+
+def all_volumes() -> list[str]:
+    """Alle volumes på maskinen. Et volume uden navn hedder noget tilfældigt, så alle tælles."""
+    completed = subprocess.run(
+        ["docker", "volume", "ls", "--quiet"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    return sorted(completed.stdout.split())
 
 
 def docker_leftovers() -> list[str]:
@@ -211,10 +225,12 @@ service = "web"
 command = ["cat", "/www/notes.txt"]
 expect_stdout = "something else"
 """
+    volumes_before = all_volumes()
 
     exit_code = run_cli(tmp_path, write_stack_drill(tmp_path, WEB, checks))
 
     assert exit_code == 1
+    assert all_volumes() == volumes_before  # heller ikke et volume uden navn er blevet tilbage
     output = capsys.readouterr().out
     assert "status 404" in output
     assert "content of notes.txt" in output  # det, kommandoen faktisk skrev
@@ -258,13 +274,18 @@ def test_ctrl_c_while_the_stack_starts_tears_everything_down(
     _, errors = process.communicate(timeout=120)
 
     assert process.returncode == 130
-    assert "interrupted" in errors
+    assert "interrupted; everything the drill created has been removed" in errors
     assert "Traceback" not in errors
     assert not (tmp_path / "history.db").exists()
     assert_nothing_is_left(tmp_path)
 
 
-def test_sigterm_during_a_check_tears_everything_down(tmp_path: Path, backup_dir: Path) -> None:
+# SIGTERM er det, `kill` og systemd sender. SIGHUP kommer, når terminalen eller
+# ssh-forbindelsen bliver lukket.
+@pytest.mark.parametrize("stop_signal", [signal.SIGTERM, signal.SIGHUP], ids=["SIGTERM", "SIGHUP"])
+def test_a_stop_signal_during_a_check_tears_everything_down(
+    tmp_path: Path, backup_dir: Path, stop_signal: signal.Signals
+) -> None:
     checks = """
 [[checks]]
 name = "a command that takes its time"
@@ -277,11 +298,11 @@ timeout_seconds = 300
     wait_for_container(process, "health=healthy")
     time.sleep(2)  # nu er `up --wait` færdig, og checket er i gang
 
-    process.send_signal(signal.SIGTERM)  # det signal, `kill` og systemd sender
+    process.send_signal(stop_signal)
     _, errors = process.communicate(timeout=120)
 
     assert process.returncode == 130
-    assert "interrupted" in errors
+    assert "interrupted; everything the drill created has been removed" in errors
     assert "Traceback" not in errors
     assert_nothing_is_left(tmp_path)
 
