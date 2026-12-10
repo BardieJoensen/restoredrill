@@ -1,0 +1,10 @@
+# Lavet af værktøjerne og kan altid laves igen
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/
+dist/
+
+# Hemmeligheder og lokale data hører ikke hjemme i git
+.env
+*.db

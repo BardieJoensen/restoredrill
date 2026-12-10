@@ -53,6 +53,7 @@ Package `restoredrill` (src layout):
 | `checks.py` | `Check` base class; `FilesCheck`, `SqliteCheck`, `HttpCheck`, `ExecCheck` |
 | `stack.py` | Compose wrapper: safety validation, `up --wait`, container address, `exec`, `down -v` |
 | `proc.py` | The one `subprocess` wrapper: timeout, exit code, captured output, typed error |
+| `results.py` | Dataclasses for the result of a step and of a run |
 | `store.py` | `sqlite3` history: runs and their steps |
 | `report.py` | Dated Markdown evidence report for one run |
 | `notify.py` | ntfy message through httpx |
@@ -60,7 +61,9 @@ Package `restoredrill` (src layout):
 | `dashboard/` | Streamlit pages and the httpx API client |
 | `demo/` | Synthetic data, a drill file and a compose file for the bundled demo |
 
-Exit codes: 0 drill passed; 1 drill failed or is stale; 2 bad drill file or usage; 3 the environment is missing something (Docker, restic, disk space, platform).
+Exit codes: 0 drill passed; 1 drill failed or is stale; 2 bad drill file or usage; 3 the environment is missing something (Docker, restic, disk space, platform, a history file that cannot be written).
+
+Every run is a list of steps in three phases: `fetch`, `check`, `cleanup`. Cleanup is recorded like any other step (D028).
 
 Delivery (D015): the CLI is installed on the host as a wheel, because it needs the host's Docker and restic. The Docker image ships the API and the dashboard, which only read the history database.
 
@@ -69,13 +72,13 @@ Delivery (D015): the CLI is installed on the host as a wheel, because it needs t
 These are the production design, and each has a test.
 
 1. **Read-only against backups.** Local sources are copied, never moved. restic runs only `snapshots`, `stats` and `restore`, always with `--no-lock`.
-2. **Private sandbox.** Created with `tempfile`, never inside a source, removed in `finally`.
+2. **Private sandbox.** Created with `tempfile`, never inside a source, removed in `finally`. A sandbox that could not be removed fails the drill.
 3. **Isolated stack.** Project name `restoredrill-<run id>`. Before `up`, the resolved compose file is refused if it publishes a port, uses a network that is not `internal`, mounts a host path outside the sandbox, uses host networking or runs privileged. The host probes the container address directly; the restored app cannot call out or send mail.
 4. **Teardown on every exit path**: pass, fail, timeout, Ctrl+C, SIGTERM.
 5. **Disk space checked** before anything is restored.
 6. **Secrets only from the environment.** The drill file names the variable. Values never reach output, history or reports.
 7. **A timeout on every subprocess and HTTP call.**
-8. **A check that could not run is not a pass.**
+8. **A check that could not run is not a pass**, and neither is a file reached through a link that leaves the restored data.
 
 ## Stack
 

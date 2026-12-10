@@ -1,0 +1,20 @@
+# Kører den samme port som lokalt, på en ren maskine, for hver pull request og hvert push til main.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Installér restic
+        run: sudo apt-get update && sudo apt-get install -y restic
+      - name: Kør porten
+        run: scripts/gate.sh
+      - name: Bevis, at porten kan fejle
+        run: uv run python scripts/gate_selftest.py

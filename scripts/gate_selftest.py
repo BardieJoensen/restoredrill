@@ -1,0 +1,190 @@
+"""Beviser, at kvalitetsporten kan fejle.
+
+En port, der kun har set god kode, kan man ikke skelne fra en port, der altid siger ja.
+Derfor laver dette script en kopi af projektet, lægger én kendt fejl ind ad gangen
+og kræver, at scripts/gate.sh bliver rød, og at den bliver rød af den rigtige grund.
+Fejlene står også i docs/GATE.md under "Known-bad inputs".
+
+Kør: uv run python scripts/gate_selftest.py
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# Mapper, der ikke skal med i kopien: de er store, og uv laver dem selv igen.
+SKIP = shutil.ignore_patterns(".git", ".venv", "__pycache__", ".ruff_cache", ".pytest_cache")
+
+
+@dataclass
+class Defect:
+    """Én kendt fejl: hvilken fil, hvilken tekst der byttes ud, og hvad porten skal sige."""
+
+    name: str
+    file: str
+    old: str  # teksten, der erstattes. Tom betyder: tilføj `new` sidst i filen.
+    new: str
+    tier: str  # "1" eller "all": hvor meget af porten der skal køres
+    expect: str  # tekst, der skal stå i portens output, så vi ved, den fejlede af den rigtige grund
+
+
+DEFECTS = [
+    Defect(
+        name="unused import",
+        file="src/restoredrill/checks.py",
+        old="",
+        new="import colorsys\n",
+        tier="1",
+        expect="F401",
+    ),
+    Defect(
+        name="type error",
+        file="src/restoredrill/results.py",
+        old="",
+        new='\n\ndef broken() -> int:\n    return "not a number"\n',
+        tier="1",
+        expect="reportReturnType",
+    ),
+    Defect(
+        name="files check that always passes",
+        file="src/restoredrill/checks.py",
+        old="if problems:",
+        new="if False:",
+        tier="1",
+        expect="test_fails_and_names_every_missing_file",
+    ),
+    Defect(
+        name="unformatted code",
+        file="src/restoredrill/results.py",
+        old="",
+        new="\n\nunformatted   =   1\n",
+        tier="1",
+        expect="would be reformatted",
+    ),
+    Defect(
+        name="skipped test",
+        file="tests/test_checks.py",
+        old="def test_a_folder_does_not_count_as_a_file",
+        new='@pytest.mark.skip(reason="selftest")\ndef test_a_folder_does_not_count_as_a_file',
+        tier="1",
+        expect="skip markers are not allowed",
+    ),
+    Defect(
+        name="files check follows a link out of the sandbox",
+        file="src/restoredrill/checks.py",
+        old="if not real_file.is_relative_to(root):",
+        new="if False:",
+        tier="1",
+        expect="test_a_link_out_of_the_restored_data_does_not_count",
+    ),
+    Defect(
+        name="sandbox left behind when a folder is read-only",
+        file="src/restoredrill/runner.py",
+        old="    _unlock_folders(sandbox)\n",
+        new="",
+        tier="1",
+        expect="test_sandbox_with_a_read_only_folder_is_still_removed",
+    ),
+]
+
+
+def run_gate(folder: Path, tier: str, path: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Kør porten i `folder` og returnér exit-kode og output."""
+    command = ["bash", "scripts/gate.sh"]
+    if tier == "1":
+        command += ["--tier", "1"]
+    environment = dict(os.environ)
+    # uv skal bruge kopiens eget miljø og ikke det, dette script selv kører i.
+    environment.pop("VIRTUAL_ENV", None)
+    if path is not None:
+        environment["PATH"] = path
+    return subprocess.run(
+        command,
+        cwd=folder,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,  # ét samlet output, så `expect` kan findes uanset kanal
+        text=True,
+        timeout=900,
+    )
+
+
+def inject(folder: Path, defect: Defect) -> str:
+    """Læg fejlen ind i kopien og returnér filens oprindelige indhold, så den kan lægges tilbage."""
+    file = folder / defect.file
+    original = file.read_text()
+    if defect.old == "":
+        changed = original + defect.new
+    else:
+        # Findes teksten ikke præcis én gang, er koden ændret, og fejlen her skal skrives om.
+        # Det må ikke ende som en fejl, der stille ikke blev lagt ind.
+        if original.count(defect.old) != 1:
+            sys.exit(f"selftest: '{defect.old}' is not found exactly once in {defect.file}")
+        changed = original.replace(defect.old, defect.new)
+    file.write_text(changed)
+    return original
+
+
+def check_missing_prerequisite(folder: Path, scratch: Path) -> bool:
+    """Porten skal stoppe med en fejl, når restic mangler, i stedet for at springe et trin over."""
+    # En PATH, hvor alt det nødvendige findes undtagen restic.
+    bin_folder = scratch / "bin-without-restic"
+    bin_folder.mkdir()
+    for program in ["bash", "dirname", "uv", "docker"]:
+        location = shutil.which(program)
+        if location is None:
+            sys.exit(f"selftest: {program} must be installed to run the self-test")
+        (bin_folder / program).symlink_to(location)
+    completed = run_gate(folder, "all", path=str(bin_folder))
+    return completed.returncode != 0 and "missing prerequisite: restic" in completed.stdout
+
+
+def main() -> int:
+    """Kør alle beviserne. Returnerer 0, hvis porten afviste alt, den skulle afvise."""
+    failures: list[str] = []
+    with tempfile.TemporaryDirectory(prefix="restoredrill-selftest-") as scratch_name:
+        scratch = Path(scratch_name)
+        copy = scratch / "repo"
+        shutil.copytree(ROOT, copy, ignore=SKIP)
+
+        # Først uden fejl: er kopien allerede rød, beviser de røde kørsler bagefter ingenting.
+        # Hele porten køres kun, hvis mindst én fejl har brug for den.
+        widest_tier = "all" if any(defect.tier == "all" for defect in DEFECTS) else "1"
+        baseline = run_gate(copy, widest_tier)
+        if baseline.returncode != 0:
+            print(baseline.stdout)
+            print("selftest: the gate is red on the unchanged copy, so nothing can be proven")
+            return 1
+        print("ok    unchanged copy is green")
+
+        if check_missing_prerequisite(copy, scratch):
+            print("ok    gate stops when restic is missing")
+        else:
+            failures.append("missing prerequisite")
+            print("FAIL  gate did not stop when restic was missing")
+
+        for defect in DEFECTS:
+            original = inject(copy, defect)
+            completed = run_gate(copy, defect.tier)
+            (copy / defect.file).write_text(original)
+            if completed.returncode != 0 and defect.expect in completed.stdout:
+                print(f"ok    gate rejects: {defect.name}")
+            else:
+                failures.append(defect.name)
+                print(f"FAIL  gate did not reject: {defect.name} (expected '{defect.expect}')")
+                print(completed.stdout)
+
+    if failures:
+        print(f"selftest: {len(failures)} defect(s) got through the gate: {', '.join(failures)}")
+        return 1
+    print("selftest: the gate rejected every known defect")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
