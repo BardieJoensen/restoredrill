@@ -92,7 +92,18 @@ def test_run_fails_when_the_backup_folder_is_gone(tmp_path: Path) -> None:
 
 BAD_DRILL_FILES = {
     "not toml": 'name = "demo"\n[[sources',
-    "unknown key": 'name = "demo"\ncolour = "red"\nsources = []\nchecks = []\n',
+    # Ellers en gyldig fil: kun den ukendte nøgle må være grunden til, at den bliver afvist.
+    "unknown key": (
+        'name = "demo"\ncolour = "red"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a.txt"]\n'
+    ),
+    "notify address with a bad port": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a.txt"]\n'
+        '[notify]\nurl = "http://ntfy.example:abc/drills"\n'
+    ),
     "no sources": 'name = "demo"\nsources = []\nchecks = []\n',
     "unknown source kind": (
         'name = "demo"\n'
