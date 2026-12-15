@@ -161,6 +161,14 @@ DEFECTS = [
         expect="test_every_user_error_gives_an_exit_code_and_a_message_but_no_traceback",
     ),
     Defect(
+        name="a stack Compose calls ready but is not healthy passes",
+        file="src/restoredrill/stack.py",
+        old="not_ready = self._not_ready()",
+        new="not_ready: list[str] = []",
+        tier="1",
+        expect="test_up_fails_when_compose_says_ready_but_a_container_is_not",
+    ),
+    Defect(
         name="broken backup passes: the demo without its database",
         file="src/restoredrill/demo.py",
         old='(backup / "notes.sqlite").unlink()',
