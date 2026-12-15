@@ -33,6 +33,24 @@ class LocalSourceConfig(StrictModel):
     path: Path
 
 
+class ResticSourceConfig(StrictModel):
+    """En backup i et restic-repository. Adgangskoden står i en miljøvariabel, ikke i filen."""
+
+    name: str = Field(min_length=1)
+    kind: Literal["restic"]
+    # En mappe på maskinen eller en restic-adresse som sftp:… eller s3:…, sendt videre som den er.
+    repository: str = Field(min_length=1)
+    # Navnet på miljøvariablen med adgangskoden. Selve adgangskoden står aldrig i drill-filen.
+    password_env: str = Field(pattern="^[A-Za-z_][A-Za-z0-9_]*$")
+    snapshot: str = Field(default="latest", min_length=1)  # "latest" eller et snapshot-id
+    # Mappen i snapshotten, der skal gendannes. "/" er hele snapshotten.
+    path: str = Field(default="/", pattern="^/")
+
+
+# En kilde er én af de to slags, valgt ud fra feltet `kind` (se CheckConfig nedenfor).
+SourceConfig = Annotated[LocalSourceConfig | ResticSourceConfig, Field(discriminator="kind")]
+
+
 class FilesCheckConfig(StrictModel):
     """Et check af, at bestemte filer findes i det, der blev hentet fra en kilde."""
 
@@ -87,7 +105,7 @@ class DrillConfig(StrictModel):
     """Hele drill-filen: et navn, mindst én kilde, måske en stak, og mindst ét check."""
 
     name: str = Field(min_length=1)
-    sources: list[LocalSourceConfig] = Field(min_length=1)
+    sources: list[SourceConfig] = Field(min_length=1)
     stack: StackConfig | None = None
     checks: list[CheckConfig] = Field(min_length=1)
 
@@ -119,7 +137,11 @@ def load_drill(drill_file: Path) -> DrillConfig:
     for source in config.sources:
         # En relativ sti regnes fra drill-filens mappe, ikke fra der, hvor kommandoen køres.
         # Så virker den samme fil fra cron, fra en anden mappe og i en test.
-        source.path = (drill_file.parent / source.path).resolve()
+        if isinstance(source, LocalSourceConfig):
+            source.path = (drill_file.parent / source.path).resolve()
+        elif ":" not in source.repository:
+            # Uden "<slags>:" foran er repository'et en mappe på maskinen.
+            source.repository = str((drill_file.parent / source.repository).resolve())
 
     if config.stack is not None:
         config.stack.compose_file = (drill_file.parent / config.stack.compose_file).resolve()

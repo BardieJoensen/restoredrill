@@ -22,7 +22,8 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Check: tjenesten svarer på HTTP; en kommando i containeren giver det forventede | ja |
 | Oprydning efter bestået, fejlet, timeout, Ctrl+C, SIGTERM og lukket terminal | ja |
 | Historik i SQLite | ja (gemmes; visning kommer) |
-| Kilde: restic og rclone | på vej |
+| Kilde: restic-repository (skrivebeskyttet, `--no-lock`) | ja |
+| Kilde: rclone | på vej |
 | Checks af hashes og SQLite-databaser | på vej |
 | Rapport, alarm, API og dashboard | på vej |
 
@@ -39,7 +40,7 @@ uv run restoredrill run examples/stack/drill.toml     # en hel tjeneste (kræver
 
 Exit-koden er svaret til cron og scripts: `0` øvelsen bestod, `1` øvelsen fejlede,
 `2` drill-filen, Compose-filen eller argumenterne er forkerte, `3` noget i omgivelserne
-mangler (fx Docker), `130` øvelsen blev afbrudt (Ctrl+C, SIGTERM eller en lukket terminal).
+mangler (fx Docker, restic, en adgangskode i miljøet eller plads på disken), `130` øvelsen blev afbrudt (Ctrl+C, SIGTERM eller en lukket terminal).
 Også efter en afbrydelse bliver stakken og sandkassen fjernet, før programmet slutter.
 
 ## En drill-fil
@@ -58,6 +59,32 @@ kind = "files"
 source = "data"
 paths = ["notes.txt", "config/settings.ini"]
 ```
+
+## Kilde: et restic-repository
+
+```toml
+[[sources]]
+name = "data"
+kind = "restic"
+repository = "/srv/backups/nextcloud"   # en mappe, eller fx sftp:user@host:/repo
+password_env = "NEXTCLOUD_RESTIC_PASSWORD"   # navnet på miljøvariablen, aldrig selve koden
+snapshot = "latest"   # standard; eller et snapshot-id
+path = "/var/www/nextcloud/data"   # mappen i snapshotten; standard er "/" (det hele)
+```
+
+```bash
+export NEXTCLOUD_RESTIC_PASSWORD='...'
+restoredrill run nextcloud.toml
+```
+
+Øvelsen læser kun: restic kører `snapshots`, `stats` og `restore`, altid med `--no-lock`,
+så den også virker på et repository, der er monteret skrivebeskyttet, og `--no-cache`, fordi
+en rigtig gendannelse på en ny maskine heller ikke har en cache. Snapshotten slås op én gang,
+og det er dens faste id, der gendannes. Adgangskoden går til restic gennem miljøet og står
+aldrig i output eller historik. Er der ikke plads nok på disken til hele snapshotten,
+stopper øvelsen med exit 3, før noget gendannes. Forkert adgangskode, et repository, der ikke
+findes, eller en mappe, der mangler i snapshotten, er en fejlet øvelse (exit 1): med det,
+øvelsen fik, kunne backup'en ikke gendannes.
 
 ## En hel tjeneste: `[stack]`
 
@@ -138,7 +165,7 @@ containers adresse fra værten, så dér stopper øvelsen med exit 3 og en beske
 | `src/restoredrill/cli.py` | Kommandolinjen (argparse), tabellen (Rich) og exit-koderne |
 | `src/restoredrill/config.py` | Læser og validerer drill-filen (tomllib og Pydantic) |
 | `src/restoredrill/runner.py` | Kører øvelsen trin for trin og fjerner altid stakken og sandkassen |
-| `src/restoredrill/sources.py` | Hvor backup'en hentes fra |
+| `src/restoredrill/sources.py` | Hvor backup'en hentes fra: en lokal mappe eller et restic-repository |
 | `src/restoredrill/checks.py` | Spørgsmålene til det gendannede data og til den kørende tjeneste |
 | `src/restoredrill/stack.py` | Docker Compose: sikkerhedsreglerne, start, adresse, kommando og nedrivning |
 | `src/restoredrill/proc.py` | Det ene sted, der kører andre programmer, altid med en tidsgrænse |

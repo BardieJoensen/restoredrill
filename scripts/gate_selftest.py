@@ -99,6 +99,22 @@ DEFECTS = [
         expect="test_validator_refuses[published port]",
     ),
     Defect(
+        name="a password in restic's output is shown",
+        file="src/restoredrill/sources.py",
+        old='return text.replace(password, "***")',
+        new="return text",
+        tier="1",
+        expect="test_a_password_in_restics_output_is_hidden",
+    ),
+    Defect(
+        name="restic writes a lock file into the backup",
+        file="src/restoredrill/sources.py",
+        old='"--no-lock", "--no-cache", *arguments',
+        new='"--no-cache", *arguments',
+        tier="all",
+        expect="test_restic_drill_passes_and_leaves_the_repository_unchanged",
+    ),
+    Defect(
         name="stack not torn down after the drill",
         file="src/restoredrill/runner.py",
         old="if stack is not None and stack.started:",

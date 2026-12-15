@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 from conftest import BACKUP_FILES, write_drill, write_stack_drill
+from test_restic import no_program, restic_installed
 
-from restoredrill import proc
+from restoredrill import proc, sources
 from restoredrill.cli import main
 from restoredrill.sources import LocalSource
 
@@ -137,6 +138,17 @@ BAD_DRILL_FILES = {
         '[stack]\ncompose_file = "drill.toml"\n'
         '[[checks]]\nname = "c"\nkind = "http"\nservice = "web"\npath = "status"\n'
     ),
+    "restic password variable with a bad name": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "restic"\nrepository = "/r"\npassword_env = "A-B"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a"]\n'
+    ),
+    "restic folder that is not absolute": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "restic"\nrepository = "/r"\npassword_env = "P"\n'
+        'path = "srv"\n'
+        '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a"]\n'
+    ),
     "exec check without a command": (
         'name = "demo"\n'
         '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
@@ -260,6 +272,55 @@ def test_docker_desktop_gives_exit_3_and_fetches_nothing(
     assert "Docker Desktop" in captured.err
     assert "Traceback" not in captured.err
     assert [command[:2] for command in commands] == [["docker", "info"]]
+    assert list((tmp_path / "work").iterdir()) == []
+    assert not (tmp_path / "history.db").exists()
+
+
+RESTIC_DRILL = """
+name = "demo"
+
+[[sources]]
+name = "data"
+kind = "restic"
+repository = "/backups/app"
+password_env = "DRILL_TEST_PASSWORD"
+
+[[checks]]
+name = "c"
+kind = "files"
+source = "data"
+paths = ["a"]
+"""
+
+
+@pytest.mark.parametrize("problem", ["restic missing", "password not set"])
+def test_a_machine_that_cannot_run_restic_gives_exit_3_and_runs_nothing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    problem: str,
+) -> None:
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        raise AssertionError(f"nothing may run when restic cannot: {command}")
+
+    monkeypatch.setattr(proc, "run", run)
+    if problem == "restic missing":
+        monkeypatch.setenv("DRILL_TEST_PASSWORD", "secret")
+        monkeypatch.setattr(sources.shutil, "which", no_program)
+        expected = "restic is not installed"
+    else:
+        monkeypatch.delenv("DRILL_TEST_PASSWORD", raising=False)
+        monkeypatch.setattr(sources.shutil, "which", restic_installed)
+        expected = "DRILL_TEST_PASSWORD is not set"
+    drill_file = tmp_path / "drill.toml"
+    drill_file.write_text(RESTIC_DRILL)
+
+    exit_code = run_cli(tmp_path, drill_file)
+
+    captured = capsys.readouterr()
+    assert exit_code == 3
+    assert expected in captured.err
+    assert "Traceback" not in captured.err
     assert list((tmp_path / "work").iterdir()) == []
     assert not (tmp_path / "history.db").exists()
 

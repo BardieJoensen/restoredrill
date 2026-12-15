@@ -22,9 +22,10 @@ from restoredrill.config import (
     ExecCheckConfig,
     FilesCheckConfig,
     HttpCheckConfig,
+    LocalSourceConfig,
 )
 from restoredrill.results import RunResult, StepResult
-from restoredrill.sources import LocalSource, Source, SourceError
+from restoredrill.sources import Source, SourceError, make_source
 from restoredrill.stack import Stack, StackError, check_engine
 
 # Signalerne, der beder programmet stoppe: Ctrl+C, `kill`/systemd, og en terminal eller
@@ -52,15 +53,17 @@ def run_drill(config: DrillConfig, workdir: Path | None = None) -> RunResult:
 
     sandbox = _make_sandbox(config, workdir)
     stack = Stack(config.stack, sandbox) if config.stack is not None else None
+    # Listen er skrevet med forældreklassen som type: resten af koden kender kun Source
+    # og er ligeglad med, hvilken underklasse der ligger i listen. Det samme gælder Check.
+    sources: list[Source] = [make_source(item) for item in config.sources]
     try:
+        # Før noget hentes: en maskine eller en Compose-fil, der ikke dur, skal afvises,
+        # inden der er brugt tid på at gendanne.
+        for source in sources:
+            source.check_ready()
         if stack is not None:
-            # Før noget hentes: en maskine eller en Compose-fil, der ikke dur, skal afvises,
-            # inden der er brugt tid på at gendanne.
             check_engine()
             stack.validate()
-        # Listen er skrevet med forældreklassen som type: resten af koden kender kun Source
-        # og er ligeglad med, hvilken underklasse der ligger i listen. Det samme gælder Check.
-        sources: list[Source] = [LocalSource(item) for item in config.sources]
         if _fetch_all(sources, sandbox, steps):
             _check_all(_file_checks(config, sandbox), steps)
             if stack is not None and _start_stack(stack, steps):
@@ -195,17 +198,31 @@ def _make_sandbox(config: DrillConfig, workdir: Path | None) -> Path:
     parent = workdir if workdir is not None else Path(tempfile.gettempdir())
     if not parent.is_dir():
         raise ConfigError(f"work folder {parent} is not an existing folder")
-    for source in config.sources:
-        if parent.resolve().is_relative_to(source.path):
+    for name, folder in _backup_folders(config):
+        if parent.resolve().is_relative_to(folder):
             raise ConfigError(
-                f"work folder {parent} is inside the backup of source '{source.name}' "
-                f"({source.path}); choose a folder outside it"
+                f"work folder {parent} is inside the backup of source '{name}' "
+                f"({folder}); choose a folder outside it"
             )
     try:
         # mkdtemp laver en mappe med et tilfældigt navn, som kun den nuværende bruger kan læse.
         return Path(tempfile.mkdtemp(prefix="restoredrill-", dir=parent))
     except OSError as error:
         raise SandboxError(f"cannot create a sandbox in {parent}: {error.strerror}") from error
+
+
+def _backup_folders(config: DrillConfig) -> list[tuple[str, Path]]:
+    """Kildernes navne og de mapper på maskinen, deres backup ligger i.
+
+    Et restic-repository på en anden maskine (fx sftp:…) har ingen mappe her og er ikke med.
+    """
+    folders: list[tuple[str, Path]] = []
+    for source in config.sources:
+        if isinstance(source, LocalSourceConfig):
+            folders.append((source.name, source.path))
+        elif ":" not in source.repository:  # load_drill() har gjort stien absolut
+            folders.append((source.name, Path(source.repository)))
+    return folders
 
 
 def _remove_sandbox(sandbox: Path, stack: Stack | None) -> bool:
