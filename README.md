@@ -22,7 +22,7 @@ Hvad findes i forvejen? Backup-værktøjerne kan selv tjekke deres backup:
 duplicitys `verify` sammenligner backup'en med filerne på maskinen. Begge svarer på, om
 backup'en kan læses. Ingen af dem starter tjenesten på det gendannede data, tjekker at den
 svarer, eller gemmer en historik over øvelserne. Det er det, `restoredrill` lægger oveni:
-checks af både data og den kørende tjeneste, data fra en mappe eller restic, og en historik
+checks af både data og den kørende tjeneste, data fra en mappe, restic eller rclone, og en historik
 med rapport, API og dashboard.
 
 ## Status
@@ -40,7 +40,7 @@ Det her virker:
 | Historik i SQLite, `history`, bevis-rapport i Markdown, `status` til cron | ja |
 | Alarm til ntfy, når en øvelse fejler | ja |
 | Kilde: restic-repository (skrivebeskyttet, `--no-lock`) | ja |
-| Kilde: rclone | på vej |
+| Kilde: alt, rclone kan læse (NAS, sky, en anden maskine) | ja |
 | Check: en fils SHA-256; en SQLite-database er hel og har rækker nok | ja |
 | Indbygget demo, også med en ødelagt backup | ja (kræver Docker) |
 | Skrivebeskyttet API (Flask) med nøgle og `swagger.json` | ja |
@@ -243,6 +243,29 @@ er der ikke plads nok på disken, stopper øvelsen med exit 3, før noget gendan
 findes, eller en mappe, der mangler i snapshotten, er en fejlet øvelse (exit 1): med det,
 øvelsen fik, kunne backup'en ikke gendannes.
 
+## Kilde: en rclone-remote
+
+En backup, der ligger som almindelige filer et sted, rclone kan nå: en NAS, en sky-tjeneste
+eller en anden maskine over sftp. Remoten og adgangen til den står i din egen `rclone.conf`
+(`rclone config`), så drill-filen indeholder ingen hemmeligheder.
+
+```toml
+[[sources]]
+name = "data"
+kind = "rclone"
+remote = "nas:backups/nextcloud"   # <remote>:<sti>, som i rclone selv
+```
+
+Øvelsen læser kun: `rclone size` måler først, hvor meget der skal hentes, så en for lille
+disk bliver opdaget, før noget kopieres (exit 3), og `rclone copy` kopierer fra remoten ind i
+sandkassen. En remote, der ikke findes, eller en sti, der mangler, giver et fejlet trin med
+rclones egen grund. Kræver, at rclone er installeret.
+
+Peger remoten på en mappe på maskinen (typen `local`, også gennem en `alias`), nægter
+øvelsen at lave sandkassen inde i den, ligesom for en lokal mappe. En `crypt`- eller
+`union`-remote skjuler, hvilken mappe den bruger, så dér skal du selv vælge en arbejdsmappe
+uden for backup'en (`--workdir`).
+
 ## En hel tjeneste: `[stack]`
 
 Filer, der findes, beviser ikke, at tjenesten kan starte på dem. Med en `[stack]` starter
@@ -322,7 +345,7 @@ containers adresse fra værten, så dér stopper øvelsen med exit 3 og en beske
 | `src/restoredrill/cli.py` | Kommandolinjen (argparse), tabellen (Rich) og exit-koderne |
 | `src/restoredrill/config.py` | Læser og validerer drill-filen (tomllib og Pydantic) |
 | `src/restoredrill/runner.py` | Kører øvelsen trin for trin og fjerner altid stakken og sandkassen |
-| `src/restoredrill/sources.py` | Hvor backup'en hentes fra: en lokal mappe eller et restic-repository |
+| `src/restoredrill/sources.py` | Hvor backup'en hentes fra: en lokal mappe, et restic-repository eller en rclone-remote |
 | `src/restoredrill/checks.py` | Spørgsmålene til det gendannede data (filer, hash, SQLite) og til den kørende tjeneste (HTTP, kommando) |
 | `src/restoredrill/demo.py`, `demo_files/` | Den indbyggede demo: backup'en, drill-filen og Compose-filen |
 | `src/restoredrill/stack.py` | Docker Compose: sikkerhedsreglerne, start, adresse, kommando og nedrivning |

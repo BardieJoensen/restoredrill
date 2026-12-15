@@ -14,11 +14,17 @@ from pathlib import Path
 from typing import Any
 
 from restoredrill import proc
-from restoredrill.config import LocalSourceConfig, ResticSourceConfig, SourceConfig
+from restoredrill.config import (
+    LocalSourceConfig,
+    RcloneSourceConfig,
+    ResticSourceConfig,
+    SourceConfig,
+)
 
-# Tidsgrænser i sekunder for restic.
+# Tidsgrænser i sekunder for restic og rclone.
 LOOKUP = 300  # at slå en snapshot op. Et fjernt repository kan være langsomt.
 RESTORE = 6 * 60 * 60  # at måle og gendanne: store backups tager timer, men aldrig for evigt
+FOLDER_LOOKUP = 60  # at spørge rclone, hvor en remote peger hen (se rclone_folder)
 
 # restics egne exit-koder (se `restic --help`), dem vi kan give en bedre besked for.
 RESTIC_NO_REPOSITORY = 10
@@ -41,6 +47,8 @@ def make_source(config: SourceConfig) -> "Source":
     """Lav den rigtige slags kilde ud fra drill-filens `kind`."""
     if isinstance(config, LocalSourceConfig):
         return LocalSource(config)
+    if isinstance(config, RcloneSourceConfig):
+        return RcloneSource(config)
     return ResticSource(config)
 
 
@@ -214,6 +222,78 @@ class ResticSource(Source):
             details = _last_line(finished.stderr) or f"exit code {finished.exit_code}"
             raise SourceError(f"restic failed: {_hide(details, password)}")
         return finished
+
+
+class RcloneSource(Source):
+    """En backup, rclone kan læse. Den kopieres med `rclone copy` fra remoten ind i sandkassen.
+
+    rclone køres kun med `size` og `copy`. Begge læser kun fra remoten: `copy` skriver alene
+    i målet, som er sandkassen. Remoterne og deres adgang står i brugerens egen rclone.conf.
+    """
+
+    def __init__(self, config: RcloneSourceConfig) -> None:
+        super().__init__(config.name, config.kind)
+        self.remote = config.remote
+
+    def check_ready(self) -> None:
+        """rclone skal være installeret. Om remoten findes, er en del af øvelsen (se fetch)."""
+        if shutil.which("rclone") is None:
+            raise SourceSetupError(
+                f"source '{self.name}' needs rclone, but rclone is not installed (not on PATH)"
+            )
+
+    def fetch(self, target: Path) -> str:
+        needed = self._size()
+        free = shutil.disk_usage(target.parent).free
+        if needed > free:
+            # Hellere stoppe nu end at fylde disken halvvejs gennem kopien.
+            raise SourceSetupError(
+                f"not enough free disk space for source '{self.name}': the copy needs "
+                f"{needed:,} bytes, and {target.parent} has {free:,} bytes free"
+            )
+        self._rclone(["copy", self.remote, str(target)], RESTORE)
+        file_count = sum(1 for path in target.rglob("*") if path.is_file())
+        if file_count == 0:
+            # rclone kopierer en tom mappe uden fejl og laver ikke engang målet. En backup uden
+            # filer er ikke en backup, og checkene bagefter ville fejle med en uklar grund.
+            raise SourceError(f"no files at {self.remote}")
+        return f"copied {file_count} file(s) from {self.remote}"
+
+    def _size(self) -> int:
+        """Hvor mange bytes der ligger på remoten. `rclone size --json` svarer med ét objekt."""
+        finished = self._rclone(["size", "--json", self.remote], LOOKUP)
+        try:
+            return int(json.loads(finished.stdout)["bytes"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise SourceError(f"unexpected answer from rclone size: {error!r}") from error
+
+    def _rclone(self, arguments: list[str], timeout: float) -> proc.Finished:
+        """Kør én rclone-kommando. En exit-kode, der ikke er 0, er en fejlet hentning."""
+        try:
+            finished = proc.run(["rclone", *arguments], timeout)
+        except proc.ProcError as error:
+            raise SourceError(str(error)) from error
+        if finished.exit_code != 0:
+            details = _last_line(finished.stderr) or f"exit code {finished.exit_code}"
+            raise SourceError(f"rclone could not read {self.remote}: {details}")
+        return finished
+
+
+def rclone_folder(remote: str) -> Path | None:
+    """Mappen på maskinen, en rclone-remote peger på, eller None, hvis den ikke er en mappe her.
+
+    `rclone backend features` svarer med remotens rod og en beskrivelse, også gennem en
+    alias-remote. Er remoten på en anden maskine, spørger rclone den. Svarer den ikke inden
+    for et minut, ved vi det ikke, og så må hentningen selv melde fejlen.
+    """
+    try:
+        finished = proc.run(["rclone", "backend", "features", remote], FOLDER_LOOKUP)
+        answer: Any = json.loads(finished.stdout) if finished.exit_code == 0 else {}
+        if not str(answer["String"]).startswith("Local file system at "):
+            return None
+        return Path(answer["Root"])
+    except (proc.ProcError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _parse_json(text: str) -> Any:
