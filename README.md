@@ -388,5 +388,4 @@ uv run pre-commit install        # kør de hurtige tjek før hvert commit
 scripts/gate.sh --tier 1         # de hurtige tjek: ruff, pyright, unit-tests
 scripts/gate.sh                  # alle tjek, også integrationstests, en ren klon, wheel'et og
                                  # Docker-imaget (kræver Docker, restic, git og curl)
-uv run python scripts/gate_selftest.py   # bevis, at tjekkene kan fejle
 ```
