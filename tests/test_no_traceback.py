@@ -1,8 +1,8 @@
 """Hver fejl, en bruger kan lave eller møde, giver en exit-kode og en besked, aldrig en traceback.
 
 Testen kører den installerede kommando, som en bruger gør det, med en PATH, testen selv
-bestemmer: en mappe med falske `docker`- og `restic`-programmer, eller uden dem. Så kan
-"Docker kører ikke" og "restic mangler" testes uden at røre maskinens rigtige Docker.
+bestemmer: en mappe med et falsk `docker`-program, men uden restic. Så kan "Docker kører
+ikke" og "restic mangler" testes uden at røre maskinens rigtige Docker.
 """
 
 import os
