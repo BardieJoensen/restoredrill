@@ -6,6 +6,8 @@ kan se, om API'et lever, og man kan læse dokumentationen uden en nøgle.
 
 Kør det under udvikling:
     RESTOREDRILL_API_KEY=hemmelig uv run flask --app "restoredrill.api:app_from_environment()" run
+I drift kører det under gunicorn med --preload: så laves appen én gang, før arbejderne starter,
+og mangler nøglen, stopper gunicorn med beskeden i stedet for at starte arbejdere igen og igen.
 """
 
 import hmac
@@ -25,6 +27,7 @@ API_KEY_VARIABLE = "RESTOREDRILL_API_KEY"
 SWAGGER_FILE = Path(__file__).parent / "swagger.json"
 OPEN_PATHS = ("/health", "/swagger.json")  # kræver ingen nøgle
 MAX_LIMIT = 500  # så mange kørsler må man højst bede om på én gang
+LARGEST_ID = 2**63 - 1  # det største heltal, SQLite kan gemme
 
 
 def app_from_environment() -> Flask:
@@ -44,7 +47,7 @@ def create_app(db_path: Path, api_key: str) -> Flask:
 
     En fabrik i stedet for én fast app: testene kan lave en app med deres egen historik og nøgle.
     """
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)  # API'et har ingen statiske filer at vise
 
     @app.before_request
     def require_key() -> tuple[dict[str, str], int] | None:
@@ -74,7 +77,8 @@ def create_app(db_path: Path, api_key: str) -> Flask:
         # Læst som tekst og tjekket her: Flasks type=int ville stille bruge standardværdien,
         # hvis teksten ikke er et tal, og så ville en stavefejl give et svar uden fejl.
         text = request.args.get("limit", "50")
-        if not text.isdigit() or not 1 <= int(text) <= MAX_LIMIT:
+        # isdecimal og isascii: kun 0-9. isdigit alene ville godtage fx "²", som int() afviser.
+        if not (text.isascii() and text.isdecimal()) or not 1 <= int(text) <= MAX_LIMIT:
             return {"error": f"limit must be a whole number from 1 to {MAX_LIMIT}"}, 400
         limit = int(text)
         store = _open(db_path)
@@ -91,7 +95,8 @@ def create_app(db_path: Path, api_key: str) -> Flask:
         """Én kørsel med alle dens trin."""
         store = _open(db_path)
         stored = None
-        if store is not None:
+        # Et id, der er større, end SQLite kan gemme, kan ikke findes, og sqlite3 ville fejle.
+        if store is not None and run_id <= LARGEST_ID:
             try:
                 stored = store.run(run_id)
             finally:

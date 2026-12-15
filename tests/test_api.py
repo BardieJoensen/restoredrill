@@ -75,7 +75,7 @@ def test_runs_can_be_filtered_by_drill_and_limited(client: FlaskClient) -> None:
     assert [run["id"] for run in runs] == [3]
 
 
-@pytest.mark.parametrize("limit", ["0", "abc", "100000"])
+@pytest.mark.parametrize("limit", ["0", "abc", "100000", "²", "-1"])
 def test_a_bad_limit_is_a_json_400(client: FlaskClient, limit: str) -> None:
     response = client.get(f"/api/runs?limit={limit}", headers=HEADERS)
 
@@ -135,6 +135,28 @@ def test_an_unknown_path_is_a_json_404(client: FlaskClient) -> None:
     assert response.is_json
 
 
+def test_a_run_id_too_large_for_sqlite_is_a_json_404(client: FlaskClient) -> None:
+    response = client.get("/api/runs/99999999999999999999", headers=HEADERS)
+
+    assert response.status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/health", "/swagger.json"])
+def test_health_and_the_documentation_need_no_key(client: FlaskClient, path: str) -> None:
+    assert client.get(path).status_code == 200
+
+
+def test_a_drill_that_never_passed_has_no_last_pass(tmp_path: Path) -> None:
+    store = Store(tmp_path / "history.db")
+    store.save_run(make_result("gitea", "2026-12-14T03:00:00+00:00", False))
+    store.close()
+    client = create_app(tmp_path / "history.db", KEY).test_client()
+
+    [drill] = client.get("/api/drills", headers=HEADERS).get_json()
+
+    assert drill["last_passed_at"] is None
+
+
 def test_writing_is_not_allowed(client: FlaskClient) -> None:
     response = client.delete("/api/runs/1", headers=HEADERS)
 
@@ -177,9 +199,8 @@ def flask_paths(app: Flask) -> set[tuple[str, str]]:
     """Alle (metode, sti) i appen, med stierne skrevet som i OpenAPI: <int:run_id> -> {run_id}."""
     found: set[tuple[str, str]] = set()
     for rule in app.url_map.iter_rules():
-        if rule.endpoint == "static":
-            continue
-        path = re.sub(r"<(?:[a-z]+:)?([a-z_]+)>", r"{\1}", rule.rule)
+        # <int:run_id> -> {run_id}: alt mellem < og > bliver til navnet efter det sidste kolon.
+        path = re.sub(r"<(?:[^:>]+:)?([^>]+)>", r"{\1}", rule.rule)
         for method in rule.methods or set():
             if method not in ("HEAD", "OPTIONS"):  # dem laver Flask selv til hver route
                 found.add((method.lower(), path))
