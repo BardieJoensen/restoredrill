@@ -52,8 +52,10 @@ DEFECTS = [
     Defect(
         name="files check that always passes",
         file="src/restoredrill/checks.py",
-        old="if problems:",
-        new="if False:",
+        # Kun files-checket har netop disse to linjer efter hinanden (hash-checket har en
+        # linje imellem), så fejlen rammer det rigtige check.
+        old="problem = _file_problem(root, path)\n            if problem is not None:",
+        new="problem = _file_problem(root, path)\n            if False:",
         tier="1",
         expect="test_fails_and_names_every_missing_file",
     ),
@@ -172,6 +174,50 @@ def run_gate(folder: Path, tier: str, path: str | None = None) -> subprocess.Com
     )
 
 
+def stack_projects() -> set[str]:
+    """Navnene på de Compose-projekter fra restoredrill, der har containere på maskinen lige nu."""
+    listing = subprocess.run(
+        [
+            "docker",
+            "ps",
+            "--all",
+            "--filter",
+            "name=restoredrill-",
+            "--format",
+            '{{.Label "com.docker.compose.project"}}',
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    return {line for line in listing.stdout.splitlines() if line.startswith("restoredrill-")}
+
+
+def remove_new_stacks(before: set[str]) -> None:
+    """Fjern de stakke, der er kommet til siden `before`.
+
+    Fejlen "stakken rives ikke ned" efterlader stakke med vilje. Bliver de stående, er den
+    næste kørsel af porten rød, før den er begyndt. Kun nye projekter fjernes, så en øvelse,
+    der kørte i forvejen, ikke bliver ramt.
+    """
+    for project in stack_projects() - before:
+        subprocess.run(
+            [
+                "docker",
+                "compose",
+                "--project-name",
+                project,
+                "down",
+                "--volumes",
+                "--remove-orphans",
+                "--timeout",
+                "0",
+            ],
+            capture_output=True,
+            timeout=120,
+        )
+
+
 def inject(folder: Path, defect: Defect) -> str:
     """Læg fejlen ind i kopien og returnér filens oprindelige indhold, så den kan lægges tilbage."""
     file = folder / defect.file
@@ -228,7 +274,9 @@ def main() -> int:
 
         for defect in DEFECTS:
             original = inject(copy, defect)
+            stacks_before = stack_projects()
             completed = run_gate(copy, defect.tier)
+            remove_new_stacks(stacks_before)
             (copy / defect.file).write_text(original)
             if completed.returncode != 0 and defect.expect in completed.stdout:
                 print(f"ok    gate rejects: {defect.name}")
