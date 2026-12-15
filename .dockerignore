@@ -1,0 +1,9 @@
+# Det, der aldrig skal med ind i imaget: hemmeligheder, lokale miljøer og git-historikken.
+.env
+.venv/
+.git/
+**/__pycache__/
+.ruff_cache/
+.pytest_cache/
+dist/
+*.db

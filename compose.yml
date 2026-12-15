@@ -1,0 +1,57 @@
+# API'et og dashboardet i hver sin container, ud fra det samme image.
+#   cp .env.example .env   # og udfyld den
+#   docker compose up --build --wait
+# Dashboardet: http://127.0.0.1:8501   API'et: http://127.0.0.1:5000/health
+#
+# Projektnavnet begynder ikke med "restoredrill-": det navn bruger øvelsernes egne stakke,
+# og oprydningen efter en øvelse må aldrig kunne forveksle dem med dashboardet.
+name: restoredrill_web
+
+services:
+  api:
+    build: .
+    image: ${RESTOREDRILL_IMAGE:-restoredrill:latest}
+    env_file: .env  # RESTOREDRILL_API_KEY
+    environment:
+      RESTOREDRILL_DB: /data/history.db
+    volumes:
+      # Historikken fra maskinen, kun til læsning: API'et kan ikke ændre den. Mappen skal
+      # findes og kunne læses af alle (fx 755, og 644 for history.db): containeren kører som
+      # en anden bruger end din. create_host_path: false: en stavefejl i stien giver en fejl
+      # i stedet for en ny, tom mappe.
+      - type: bind
+        source: ${RESTOREDRILL_HISTORY_DIR:?set RESTOREDRILL_HISTORY_DIR in .env}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      # Kun på maskinens egen adresse. Skal andre kunne nå det, så sæt en reverse proxy foran.
+      - "127.0.0.1:${RESTOREDRILL_API_PORT:-5000}:5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 2s
+      retries: 30
+
+  dashboard:
+    image: ${RESTOREDRILL_IMAGE:-restoredrill:latest}  # det samme image som api
+    command:
+      - streamlit
+      - run
+      - src/restoredrill/dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.headless=true
+      - --browser.gatherUsageStats=false
+    env_file: .env  # RESTOREDRILL_API_KEY: dashboardet spørger API'et med samme nøgle
+    environment:
+      RESTOREDRILL_API_URL: http://api:5000
+    ports:
+      - "127.0.0.1:${RESTOREDRILL_DASHBOARD_PORT:-8501}:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=3)"]
+      interval: 2s
+      retries: 30

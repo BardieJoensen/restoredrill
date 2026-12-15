@@ -1,6 +1,7 @@
 """Tester hele vejen igennem: kommandolinje -> drill-fil -> kopi -> check -> historik."""
 
 import sqlite3
+import tomllib
 from pathlib import Path
 
 import httpx
@@ -390,7 +391,9 @@ def test_version_flag_prints_the_version(capsys: pytest.CaptureFixture[str]) -> 
         main(["--version"])
 
     assert exit_info.value.code == 0
-    assert "restoredrill 0.1.0" in capsys.readouterr().out
+    # Versionen står ét sted, i pyproject.toml, og --version skal vise netop den.
+    pyproject = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
+    assert f"restoredrill {pyproject['project']['version']}" in capsys.readouterr().out
 
 
 def test_the_shipped_example_passes(tmp_path: Path) -> None:

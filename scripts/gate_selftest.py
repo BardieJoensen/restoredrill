@@ -181,9 +181,8 @@ DEFECTS = [
 
 def run_gate(folder: Path, tier: str, path: str | None = None) -> subprocess.CompletedProcess[str]:
     """Kør porten i `folder` og returnér exit-kode og output."""
-    command = ["bash", "scripts/gate.sh"]
-    if tier == "1":
-        command += ["--tier", "1"]
+    # "all" betyder tier 1 og 2. Tier 3 kloner repoet, og kopien her er ikke et git-repo.
+    command = ["bash", "scripts/gate.sh", "--tier", "1" if tier == "1" else "2"]
     environment = dict(os.environ)
     # uv skal bruge kopiens eget miljø og ikke det, dette script selv kører i.
     environment.pop("VIRTUAL_ENV", None)

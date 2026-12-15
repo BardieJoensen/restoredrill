@@ -29,6 +29,7 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Indbygget demo, også med en ødelagt backup | ja (kræver Docker) |
 | Skrivebeskyttet API (Flask) med nøgle og `swagger.json` | ja |
 | Dashboard (Streamlit), der læser API'et | ja |
+| Wheel, Docker-image og Compose-fil til API'et og dashboardet | ja |
 
 ## Prøv det
 
@@ -47,6 +48,18 @@ Exit-koden er svaret til cron og scripts: `0` øvelsen bestod, `1` øvelsen fejl
 `2` drill-filen, Compose-filen eller argumenterne er forkerte, `3` noget i omgivelserne
 mangler (fx Docker, restic, en adgangskode i miljøet eller plads på disken), `130` øvelsen blev afbrudt (Ctrl+C, SIGTERM eller en lukket terminal).
 Også efter en afbrydelse bliver stakken og sandkassen fjernet, før programmet slutter.
+
+## Installér
+
+Som et program på maskinen, fra en udgivelse på GitHub:
+
+```bash
+uv tool install git+https://github.com/BardieJoensen/restoredrill@v1.0.0
+restoredrill --version
+```
+
+Selve øvelserne kører på maskinen, fordi de bruger dens Docker og restic. API'et og
+dashboardet kan køre i Docker (se "API og dashboard i Docker" nedenfor).
 
 ## En drill-fil
 
@@ -143,6 +156,25 @@ uv run streamlit run src/restoredrill/dashboard/app.py
 
 Er API'et nede, svarer det ikke i tide, eller afviser det nøglen, viser siden en besked om
 det i stedet for at fejle.
+
+## API og dashboard i Docker
+
+Ét image med både API'et (under gunicorn) og dashboardet, og en Compose-fil, der starter
+dem i hver sin container. Historikken bliver monteret skrivebeskyttet, så hverken API'et
+eller dashboardet kan ændre den. Begge lytter kun på maskinens egen adresse.
+
+```bash
+cp .env.example .env    # udfyld RESTOREDRILL_API_KEY og RESTOREDRILL_HISTORY_DIR
+docker compose up --build --wait
+curl http://127.0.0.1:5000/health    # API'et
+# dashboardet: http://127.0.0.1:8501
+docker compose down
+```
+
+Mappen med historikken skal kunne læses af alle (fx `chmod 755` på mappen og `644` på
+`history.db`), fordi containeren kører som en anden bruger end din.
+`.env` er i `.gitignore` og `.dockerignore`, så nøglen hverken kommer i git eller i imaget.
+Mangler nøglen, stopper API'et med en besked i stedet for at starte uden.
 
 ## Checks af data
 
@@ -285,12 +317,15 @@ containers adresse fra værten, så dér stopper øvelsen med exit 3 og en beske
 | `src/restoredrill/notify.py` | Alarmen til ntfy (httpx) |
 | `src/restoredrill/api.py`, `swagger.json` | Det skrivebeskyttede API (Flask) og dets beskrivelse |
 | `src/restoredrill/dashboard/` | Dashboardet: `client.py` taler med API'et (httpx), `app.py` og `pages/` er siderne |
+| `Dockerfile`, `compose.yml`, `.env.example` | Imaget med API'et og dashboardet, og hvordan de startes |
 
 ## Udvikling
 
 ```bash
 uv sync                          # installér alt fra uv.lock
 uv run pre-commit install        # kør de hurtige tjek før hvert commit
-scripts/gate.sh                  # alle tjek: ruff, pyright, tests (kræver Docker og restic)
+scripts/gate.sh --tier 1         # de hurtige tjek: ruff, pyright, unit-tests
+scripts/gate.sh                  # alle tjek, også integrationstests, en ren klon, wheel'et og
+                                 # Docker-imaget (kræver Docker, restic, git og curl)
 uv run python scripts/gate_selftest.py   # bevis, at tjekkene kan fejle
 ```
