@@ -23,6 +23,7 @@ from restoredrill.config import (
     FilesCheckConfig,
     HttpCheckConfig,
     LocalSourceConfig,
+    restic_folder,
 )
 from restoredrill.results import RunResult, StepResult
 from restoredrill.sources import Source, SourceError, make_source
@@ -220,8 +221,10 @@ def _backup_folders(config: DrillConfig) -> list[tuple[str, Path]]:
     for source in config.sources:
         if isinstance(source, LocalSourceConfig):
             folders.append((source.name, source.path))
-        elif ":" not in source.repository:  # load_drill() har gjort stien absolut
-            folders.append((source.name, Path(source.repository)))
+            continue
+        folder = restic_folder(source.repository)  # load_drill() har gjort stien absolut
+        if folder is not None:
+            folders.append((source.name, folder))
     return folders
 
 

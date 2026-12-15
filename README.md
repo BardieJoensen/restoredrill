@@ -68,7 +68,7 @@ name = "data"
 kind = "restic"
 repository = "/srv/backups/nextcloud"   # en mappe, eller fx sftp:user@host:/repo
 password_env = "NEXTCLOUD_RESTIC_PASSWORD"   # navnet på miljøvariablen, aldrig selve koden
-snapshot = "latest"   # standard; eller et snapshot-id
+snapshot = "latest"   # standard; eller et snapshot-id. "latest" er den nyeste fra alle maskiner
 path = "/var/www/nextcloud/data"   # mappen i snapshotten; standard er "/" (det hele)
 ```
 
@@ -77,12 +77,13 @@ export NEXTCLOUD_RESTIC_PASSWORD='...'
 restoredrill run nextcloud.toml
 ```
 
-Øvelsen læser kun: restic kører `snapshots`, `stats` og `restore`, altid med `--no-lock`,
+Øvelsen læser kun: restic kører `snapshots` og `restore`, altid med `--no-lock`,
 så den også virker på et repository, der er monteret skrivebeskyttet, og `--no-cache`, fordi
 en rigtig gendannelse på en ny maskine heller ikke har en cache. Snapshotten slås op én gang,
 og det er dens faste id, der gendannes. Adgangskoden går til restic gennem miljøet og står
-aldrig i output eller historik. Er der ikke plads nok på disken til hele snapshotten,
-stopper øvelsen med exit 3, før noget gendannes. Forkert adgangskode, et repository, der ikke
+aldrig i output eller historik, og en adresse med en adgangskode i (`rest:https://bruger:kode@…`)
+bliver afvist: brug fx `RESTIC_REST_PASSWORD`. Gendannelsen måles først med `--dry-run`, og
+er der ikke plads nok på disken, stopper øvelsen med exit 3, før noget gendannes. Forkert adgangskode, et repository, der ikke
 findes, eller en mappe, der mangler i snapshotten, er en fejlet øvelse (exit 1): med det,
 øvelsen fik, kunne backup'en ikke gendannes.
 

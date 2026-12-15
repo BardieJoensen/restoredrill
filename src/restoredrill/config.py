@@ -5,6 +5,7 @@ typer og felter, og resten af reglerne står som almindelig Python i load_drill(
 Alle fejl ender som ConfigError med en besked, brugeren kan rette ud fra.
 """
 
+import re
 import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
@@ -42,7 +43,9 @@ class ResticSourceConfig(StrictModel):
     repository: str = Field(min_length=1)
     # Navnet på miljøvariablen med adgangskoden. Selve adgangskoden står aldrig i drill-filen.
     password_env: str = Field(pattern="^[A-Za-z_][A-Za-z0-9_]*$")
-    snapshot: str = Field(default="latest", min_length=1)  # "latest" eller et snapshot-id
+    # "latest" eller et snapshot-id (hex). Ikke andet: teksten sendes til restic som argument,
+    # og fx "--no-lock=false" ville ellers blive læst som en indstilling.
+    snapshot: str = Field(default="latest", pattern="^(latest|[0-9a-f]{8,64})$")
     # Mappen i snapshotten, der skal gendannes. "/" er hele snapshotten.
     path: str = Field(default="/", pattern="^/")
 
@@ -139,9 +142,15 @@ def load_drill(drill_file: Path) -> DrillConfig:
         # Så virker den samme fil fra cron, fra en anden mappe og i en test.
         if isinstance(source, LocalSourceConfig):
             source.path = (drill_file.parent / source.path).resolve()
-        elif ":" not in source.repository:
-            # Uden "<slags>:" foran er repository'et en mappe på maskinen.
-            source.repository = str((drill_file.parent / source.repository).resolve())
+            continue
+        if PASSWORD_IN_URL.search(source.repository):
+            raise ConfigError(
+                f"{drill_file}: source '{source.name}' has a password in its repository address; "
+                f"put it in the environment instead (for rest: RESTIC_REST_PASSWORD)"
+            )
+        folder = restic_folder(source.repository)
+        if folder is not None:
+            source.repository = str((drill_file.parent / folder).resolve())
 
     if config.stack is not None:
         config.stack.compose_file = (drill_file.parent / config.stack.compose_file).resolve()
@@ -158,6 +167,24 @@ def load_drill(drill_file: Path) -> DrillConfig:
                 f"which needs a [stack] section"
             )
     return config
+
+
+# restics slags repositories, der ikke er en mappe på denne maskine (se `restic help init`).
+REMOTE_PREFIXES = ("sftp:", "rest:", "s3:", "b2:", "azure:", "gs:", "swift:", "rclone:")
+
+# "://bruger:adgangskode@" i en adresse, fx rest:https://drill:hemmelig@backup.example/.
+PASSWORD_IN_URL = re.compile(r"://[^/@]*:[^/@]*@")
+
+
+def restic_folder(repository: str) -> Path | None:
+    """Mappen, et restic-repository ligger i på denne maskine, eller None, hvis det er fjernt.
+
+    "local:/srv/repo" og "/srv/repo" er den samme mappe. Et kolon alene gør ikke en sti fjern,
+    så kun restics egne forstavelser for fjerne repositories tæller.
+    """
+    if repository.startswith(REMOTE_PREFIXES):
+        return None
+    return Path(repository.removeprefix("local:"))
 
 
 def _check_files_check(drill_file: Path, check: FilesCheckConfig, source_names: list[str]) -> None:
