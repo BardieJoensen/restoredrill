@@ -125,7 +125,8 @@ class StackConfig(StrictModel):
 class NotifyConfig(StrictModel):
     """Hvor en alarm sendes hen efter øvelsen: et emne på en ntfy-server."""
 
-    url: str = Field(pattern="^https?://")  # fx https://ntfy.sh/mine-drills
+    # Serveren og emnet, fx https://ntfy.sh/mine-drills. Ingen bruger eller adgangskode i adressen.
+    url: str = Field(pattern=r"^https?://[^/@\s]+/\S+$")
     on: Literal["failure", "always"] = "failure"  # "always": også en besked, når den består
     # Navnet på miljøvariablen med et adgangstoken, hvis emnet er beskyttet. Ikke selve tokenet.
     token_env: str | None = Field(default=None, pattern="^[A-Za-z_][A-Za-z0-9_]*$")

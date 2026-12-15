@@ -217,7 +217,12 @@ def validate_command(drill_file: Path) -> int:
 def read_command(args: argparse.Namespace) -> int:
     """Kør `history`, `report` eller `status` på historikken, åbnet skrivebeskyttet."""
     path = args.db or default_db_path()
-    if not path.exists():
+    try:
+        exists = path.exists()
+    except OSError as error:  # fx en mappe på vejen, vi ikke må læse
+        print_error(f"cannot read the history {path}: {error.strerror}")
+        return EXIT_ENVIRONMENT
+    if not exists:
         # Ingen historik endnu er ikke en fejl, men det skal siges, og der oprettes ingen fil.
         Console().print(f"no drills in the history yet ({escape(str(path))})", soft_wrap=True)
         return EXIT_FAILED if args.command == "status" else EXIT_PASSED
@@ -241,7 +246,9 @@ def history_command(store: Store, drill: str | None, limit: int) -> int:
     output = Console()
     runs = store.runs(limit, drill)
     if not runs:
-        output.print("no drills in the history yet" if drill is None else f"no runs of {drill}")
+        output.print(
+            "no drills in the history yet" if drill is None else f"no runs of {escape(drill)}"
+        )
         return EXIT_PASSED
     table = Table(title="Drill history")
     for column in ["Run", "Drill", "Started (UTC)", "Time", "Result", "Failed steps"]:
@@ -272,7 +279,7 @@ def report_command(store: Store, run_id: int, output_file: Path | None) -> int:
         print(text, end="")  # print og ikke Rich: Markdown-teksten skal ud, præcis som den er
         return EXIT_PASSED
     try:
-        output_file.write_text(text)
+        output_file.write_text(text, encoding="utf-8")  # Markdown er UTF-8, uanset maskinens sprog
     except OSError as error:
         print_error(f"cannot write {output_file}: {error.strerror}")
         return EXIT_ENVIRONMENT

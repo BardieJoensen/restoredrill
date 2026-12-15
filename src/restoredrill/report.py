@@ -60,6 +60,7 @@ def _readable_time(started_at: str) -> str:
 def _cell(text: str) -> str:
     """Gør en tekst sikker at sætte i en Markdown-tabel.
 
-    Et | ville starte en ny kolonne, og et linjeskift ville afslutte rækken.
+    Et | ville starte en ny kolonne, og et linjeskift ville afslutte rækken. splitlines()
+    deler ved alle slags linjeskift, også \\r alene.
     """
-    return text.replace("|", "\\|").replace("\n", " ")
+    return " ".join(text.replace("|", "\\|").splitlines())

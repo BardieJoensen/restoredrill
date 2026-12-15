@@ -95,7 +95,7 @@ En alarm til telefonen via [ntfy](https://ntfy.sh), når en øvelse fejler:
 
 ```toml
 [notify]
-url = "https://ntfy.sh/mine-drills"
+url = "https://ntfy.sh/mine-drills"   # serveren og emnet
 on = "failure"            # eller "always"
 token_env = "NTFY_TOKEN"  # kun hvis emnet er beskyttet: navnet på variablen, ikke tokenet
 ```

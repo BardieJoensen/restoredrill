@@ -1,5 +1,6 @@
 """Tester alarmen til ntfy med en falsk transport: ingen rigtig server bliver kontaktet."""
 
+import json
 from collections.abc import Callable
 
 import httpx
@@ -46,10 +47,12 @@ def test_a_failed_drill_sends_an_alert_that_names_the_step() -> None:
 
     assert warning is None
     [request] = server.requests
+    sent = json.loads(request.content)
     assert request.method == "POST"
-    assert str(request.url) == "https://ntfy.example/drills"
-    assert "nextcloud" in request.headers["Title"]
-    assert "files: a.txt: missing" in request.content.decode()
+    assert str(request.url) == "https://ntfy.example/"  # JSON sendes til serverens rod
+    assert sent["topic"] == "drills"
+    assert sent["title"] == "restoredrill: nextcloud FAILED"
+    assert sent["message"] == "files: a.txt: missing"
 
 
 def test_a_passed_drill_sends_nothing_by_default() -> None:
@@ -66,7 +69,7 @@ def test_on_always_also_reports_a_pass() -> None:
     send_alert(config(on="always"), make_result(passed=True), httpx.MockTransport(server))
 
     [request] = server.requests
-    assert "passed" in request.headers["Title"]
+    assert "passed" in json.loads(request.content)["title"]
 
 
 def test_the_token_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,6 +79,45 @@ def test_the_token_comes_from_the_environment(monkeypatch: pytest.MonkeyPatch) -
     send_alert(config(token_env="NTFY_TEST_TOKEN"), make_result(False), httpx.MockTransport(server))
 
     assert server.requests[0].headers["Authorization"] == "Bearer tk_secret"
+
+
+def test_a_token_variable_that_is_not_set_sends_nothing_and_warns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NTFY_TEST_TOKEN", raising=False)
+    server = Recorder()
+
+    warning = send_alert(
+        config(token_env="NTFY_TEST_TOKEN"), make_result(False), httpx.MockTransport(server)
+    )
+
+    assert warning is not None
+    assert "NTFY_TEST_TOKEN is not set" in warning
+    assert server.requests == []
+
+
+def test_a_drill_name_with_danish_letters_is_sent() -> None:
+    server = Recorder()
+    result = make_result(passed=False)
+    result.drill = "øvelse på serveren"
+
+    warning = send_alert(config(), result, httpx.MockTransport(server))
+
+    assert warning is None
+    assert (
+        json.loads(server.requests[0].content)["title"] == "restoredrill: øvelse på serveren FAILED"
+    )
+
+
+def test_the_warning_shows_the_host_but_not_the_topic() -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    warning = send_alert(config(), make_result(False), httpx.MockTransport(refuse))
+
+    assert warning is not None
+    assert "ntfy.example" in warning
+    assert "drills" not in warning
 
 
 def raise_error(error: Exception) -> Callable[[httpx.Request], httpx.Response]:

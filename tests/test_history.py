@@ -214,3 +214,40 @@ def test_a_history_file_in_another_format_gives_exit_3(
     captured = capsys.readouterr()
     assert exit_code == 3
     assert "Traceback" not in captured.err
+
+
+def test_a_report_file_is_utf8_and_keeps_every_row_on_one_line(tmp_path: Path) -> None:
+    result = make_result("øvelse", ago(1), False, "første linje\randen linje\ntredje")
+    [run_id] = fill_history(tmp_path / "h.db", [result])
+
+    run_cli(tmp_path, "report", str(run_id), "--output", str(tmp_path / "r.md"))
+
+    text = (tmp_path / "r.md").read_bytes().decode("utf-8")
+    assert "# Drill report: øvelse" in text
+    assert "første linje anden linje tredje" in text
+
+
+def test_history_of_a_drill_name_with_brackets_prints_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fill_history(tmp_path / "h.db", [make_result("a", ago(1), True)])
+
+    exit_code = run_cli(tmp_path, "history", "--drill", "[/x]")
+
+    assert exit_code == 0
+    assert "no runs of [/x]" in capsys.readouterr().out
+
+
+def test_a_history_in_a_folder_we_may_not_open_gives_exit_3(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    locked.chmod(0o000)
+    try:
+        exit_code = main(["history", "--db", str(locked / "h.db")])
+    finally:
+        locked.chmod(0o700)
+
+    assert exit_code == 3
+    assert "Traceback" not in capsys.readouterr().err

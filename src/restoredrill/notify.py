@@ -25,21 +25,33 @@ def send_alert(
     """
     if result.passed and config.on == "failure":
         return None
-    headers = {
-        # ntfy læser titel, prioritet og tags fra disse headers.
-        "Title": f"restoredrill: {result.drill} {'passed' if result.passed else 'FAILED'}",
-        "Priority": "default" if result.passed else "high",
-        "Tags": "white_check_mark" if result.passed else "rotating_light",
-    }
+    url = httpx.URL(config.url)
+    headers: dict[str, str] = {}
     if config.token_env is not None:
-        headers["Authorization"] = f"Bearer {os.environ.get(config.token_env, '')}"
+        token = os.environ.get(config.token_env, "")
+        if token == "":
+            return f"no alert was sent: the variable {config.token_env} is not set"
+        headers["Authorization"] = f"Bearer {token}"
+    # ntfy tager imod JSON på serverens rod, med emnet som et felt. Som JSON kan titlen
+    # indeholde fx æøå; i en HTTP-header må den kun indeholde ASCII.
+    server_path, _, topic = url.path.rstrip("/").rpartition("/")
+    message = {
+        "topic": topic,
+        "title": f"restoredrill: {result.drill} {'passed' if result.passed else 'FAILED'}",
+        "message": _body(result),
+        "priority": 3 if result.passed else 4,  # 3 er normal, 4 er høj
+        "tags": ["white_check_mark" if result.passed else "rotating_light"],
+    }
     try:
         with httpx.Client(transport=transport, timeout=TIMEOUT) as client:
-            response = client.post(config.url, content=_body(result).encode(), headers=headers)
+            response = client.post(
+                url.copy_with(path=server_path + "/"), json=message, headers=headers
+            )
             response.raise_for_status()  # en fejlkode fra serveren (4xx, 5xx) er også en fejl
-    except httpx.HTTPError as error:
+    except (httpx.HTTPError, httpx.InvalidURL) as error:
         # Forbindelsen blev afvist, svaret kom ikke i tide, eller serveren svarede med en fejl.
-        return f"could not send the alert to {config.url}: {error}"
+        # Kun værtens navn vises: emnet i adressen kan være hemmeligt.
+        return f"could not send the alert to {url.host}: {error}"
     return None
 
 
