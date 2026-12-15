@@ -1,0 +1,2 @@
+Welcome to Notes.
+This file never changes, so its SHA-256 proves the backup gave back the same bytes.

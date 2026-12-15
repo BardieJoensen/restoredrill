@@ -63,6 +63,31 @@ class FilesCheckConfig(StrictModel):
     paths: list[str] = Field(min_length=1)
 
 
+class HashCheckConfig(StrictModel):
+    """Et check af, at bestemte filer har præcis det indhold, de skal have (SHA-256).
+
+    Typisk en fil, der aldrig ændrer sig i driften. Den beviser, at backup'en gav de samme
+    bytes tilbage, og ikke bare en fil med det rigtige navn.
+    """
+
+    name: str = Field(min_length=1)
+    kind: Literal["hash"]
+    source: str
+    # Sti i kilden -> den forventede SHA-256 som 64 hex-tegn (det, `sha256sum` skriver).
+    files: dict[str, Annotated[str, Field(pattern="^[0-9a-fA-F]{64}$")]] = Field(min_length=1)
+
+
+class SqliteCheckConfig(StrictModel):
+    """Et check af en SQLite-database i det gendannede data: er den hel, og har den data?"""
+
+    name: str = Field(min_length=1)
+    kind: Literal["sqlite"]
+    source: str
+    path: str  # databasefilen, relativt til kildens mappe
+    # Tabel -> det mindste antal rækker, den skal have. Tom: kun databasens integritet tjekkes.
+    min_rows: dict[str, Annotated[int, Field(ge=0)]] = {}
+
+
 class HttpCheckConfig(StrictModel):
     """Et check af, at en tjeneste i stakken svarer på HTTP med den forventede status."""
 
@@ -97,11 +122,15 @@ class StackConfig(StrictModel):
     timeout_seconds: int = Field(default=120, gt=0)  # så længe må stakken være om at blive klar
 
 
-# Et check er én af de tre slags. discriminator="kind" får Pydantic til at vælge model ud fra
-# feltet `kind`, så en fejl i et http-check ikke også bliver meldt som en fejl i de to andre.
+# Et check er én af slagsene. discriminator="kind" får Pydantic til at vælge model ud fra
+# feltet `kind`, så en fejl i et http-check ikke også bliver meldt som en fejl i de andre.
 CheckConfig = Annotated[
-    FilesCheckConfig | HttpCheckConfig | ExecCheckConfig, Field(discriminator="kind")
+    FilesCheckConfig | HashCheckConfig | SqliteCheckConfig | HttpCheckConfig | ExecCheckConfig,
+    Field(discriminator="kind"),
 ]
+
+# De checks, der kigger på filerne i én kilde, og som derfor har feltet `source`.
+DataCheckConfig = FilesCheckConfig | HashCheckConfig | SqliteCheckConfig
 
 
 class DrillConfig(StrictModel):
@@ -158,8 +187,8 @@ def load_drill(drill_file: Path) -> DrillConfig:
             raise ConfigError(f"{drill_file}: compose file {config.stack.compose_file} not found")
 
     for check in config.checks:
-        if isinstance(check, FilesCheckConfig):
-            _check_files_check(drill_file, check, source_names)
+        if isinstance(check, FilesCheckConfig | HashCheckConfig | SqliteCheckConfig):
+            _check_data_check(drill_file, check, source_names)
         elif config.stack is None:
             # http og exec spørger en kørende tjeneste, og uden en stak er der ingen at spørge.
             raise ConfigError(
@@ -187,13 +216,19 @@ def restic_folder(repository: str) -> Path | None:
     return Path(repository.removeprefix("local:"))
 
 
-def _check_files_check(drill_file: Path, check: FilesCheckConfig, source_names: list[str]) -> None:
-    """Et files-check skal pege på en kilde, der findes, og på stier inde i den."""
+def _check_data_check(drill_file: Path, check: DataCheckConfig, source_names: list[str]) -> None:
+    """Et check af filer skal pege på en kilde, der findes, og på stier inde i den."""
     if check.source not in source_names:
         raise ConfigError(
             f"{drill_file}: check '{check.name}' uses source '{check.source}', which is not defined"
         )
-    for path in check.paths:
+    if isinstance(check, FilesCheckConfig):
+        paths = check.paths
+    elif isinstance(check, HashCheckConfig):
+        paths = list(check.files)  # nøglerne: stierne
+    else:
+        paths = [check.path]
+    for path in paths:
         if _leaves_folder(path):
             raise ConfigError(
                 f"{drill_file}: check '{check.name}' has path '{path}', "

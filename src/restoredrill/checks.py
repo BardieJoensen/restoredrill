@@ -5,13 +5,21 @@ med et CheckOutcome og rejser ikke en fejl, når data er forkert: forkert data e
 et resultat, ikke et nedbrud.
 """
 
+import hashlib
+import sqlite3
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 
-from restoredrill.config import ExecCheckConfig, FilesCheckConfig, HttpCheckConfig
+from restoredrill.config import (
+    ExecCheckConfig,
+    FilesCheckConfig,
+    HashCheckConfig,
+    HttpCheckConfig,
+    SqliteCheckConfig,
+)
 from restoredrill.stack import Stack, StackError
 
 
@@ -78,6 +86,106 @@ def _file_problem(root: Path, path: str) -> str | None:
         # OSError: fx et filnavn, systemet ikke kan håndtere. RuntimeError: links i ring.
         return f"cannot be examined ({error})"
     return None
+
+
+class HashCheck(Check):
+    """Tjekker, at bestemte filer har præcis den SHA-256, drill-filen siger."""
+
+    def __init__(self, config: HashCheckConfig, sandbox: Path) -> None:
+        super().__init__(config.name, config.kind)
+        self.root = sandbox / config.source
+        self.files = config.files
+
+    def run(self) -> CheckOutcome:
+        """Bestået, hvis hver fil findes i det gendannede data og har den forventede hash."""
+        root = self.root.resolve()
+        problems: list[str] = []
+        for path, expected in self.files.items():
+            problem = _file_problem(root, path)
+            if problem is None:
+                problem = _hash_problem(root / path, expected.lower())
+            if problem is not None:
+                problems.append(f"{path}: {problem}")
+        if problems:
+            return CheckOutcome(passed=False, message="; ".join(problems))
+        return CheckOutcome(passed=True, message=f"all {len(self.files)} files match their SHA-256")
+
+
+def _hash_problem(file: Path, expected: str) -> str | None:
+    """Returnér hvad der er galt med filens SHA-256, eller None, hvis den er som forventet."""
+    try:
+        with file.open("rb") as handle:
+            # file_digest læser filen i bidder, så en stor fil ikke skal ligge i hukommelsen.
+            actual = hashlib.file_digest(handle, "sha256").hexdigest()
+    except OSError as error:
+        return f"cannot be read ({error.strerror})"
+    if actual != expected:
+        # De første 12 tegn er nok til at se forskellen; hele hashen fylder en halv linje.
+        return f"SHA-256 is {actual[:12]}..., expected {expected[:12]}..."
+    return None
+
+
+class SqliteCheck(Check):
+    """Tjekker en SQLite-database i det gendannede data: er filen hel, og har tabellerne data?"""
+
+    def __init__(self, config: SqliteCheckConfig, sandbox: Path) -> None:
+        super().__init__(config.name, config.kind)
+        self.root = sandbox / config.source
+        self.path = config.path
+        self.min_rows = config.min_rows
+
+    def run(self) -> CheckOutcome:
+        """Bestået, hvis SQLite selv siger, at filen er hel, og hver tabel har nok rækker."""
+        root = self.root.resolve()
+        problem = _file_problem(root, self.path)
+        if problem is not None:
+            return CheckOutcome(passed=False, message=f"{self.path}: {problem}")
+        database = (root / self.path).resolve()
+        try:
+            # mode=ro: checket må kun læse. Selv et check må ikke ændre det, det skal bevise.
+            connection = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)
+            try:
+                return self._examine(connection)
+            finally:
+                connection.close()
+        except sqlite3.Error as error:
+            # Fx "file is not a database" eller "database disk image is malformed".
+            return CheckOutcome(passed=False, message=f"{self.path}: {error}")
+
+    def _examine(self, connection: sqlite3.Connection) -> CheckOutcome:
+        """Kør integritetstjekket og tæl rækkerne i de tabeller, drill-filen nævner."""
+        # integrity_check læser hele filen og svarer "ok", eller med en linje pr. fejl.
+        verdict = connection.execute("PRAGMA integrity_check").fetchone()[0]
+        if verdict != "ok":
+            return CheckOutcome(passed=False, message=f"{self.path}: integrity check: {verdict}")
+        problems: list[str] = []
+        counts: list[str] = []
+        for table, minimum in self.min_rows.items():
+            rows = _count_rows(connection, table)
+            if rows is None:
+                problems.append(f"table {table} is missing")
+            elif rows < minimum:
+                problems.append(f"{table} has {rows} rows, expected at least {minimum}")
+            else:
+                counts.append(f"{table}: {rows} rows")
+        if problems:
+            return CheckOutcome(passed=False, message=f"{self.path}: " + "; ".join(problems))
+        return CheckOutcome(passed=True, message=", ".join(["integrity ok", *counts]))
+
+
+def _count_rows(connection: sqlite3.Connection, table: str) -> int | None:
+    """Antallet af rækker i `table`, eller None, hvis tabellen ikke findes.
+
+    Et tabelnavn kan ikke sendes som ?-parameter. Derfor slås navnet først op som parameter,
+    og kun et navn, der findes i databasen, bliver sat ind i SQL'en, i anførselstegn.
+    """
+    found = connection.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone()
+    if found is None:
+        return None
+    quoted = '"' + table.replace('"', '""') + '"'  # et " i navnet skrives som "" i SQL
+    return connection.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
 
 
 class HttpCheck(Check):

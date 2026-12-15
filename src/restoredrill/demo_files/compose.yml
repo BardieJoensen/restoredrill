@@ -1,0 +1,15 @@
+# Demoens tjeneste: en lille webserver oven på det gendannede data, på et lukket netværk.
+services:
+  web:
+    image: busybox:1.37
+    command: ["httpd", "-f", "-p", "80", "-h", "/www"]
+    volumes:
+      - ${RESTOREDRILL_SANDBOX}/notes:/www:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 1s
+      retries: 30
+
+networks:
+  default:
+    internal: true

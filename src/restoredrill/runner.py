@@ -15,14 +15,16 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from restoredrill.checks import Check, ExecCheck, FilesCheck, HttpCheck
+from restoredrill.checks import Check, ExecCheck, FilesCheck, HashCheck, HttpCheck, SqliteCheck
 from restoredrill.config import (
     ConfigError,
     DrillConfig,
     ExecCheckConfig,
     FilesCheckConfig,
+    HashCheckConfig,
     HttpCheckConfig,
     LocalSourceConfig,
+    SqliteCheckConfig,
     restic_folder,
 )
 from restoredrill.results import RunResult, StepResult
@@ -97,6 +99,10 @@ def _file_checks(config: DrillConfig, sandbox: Path) -> list[Check]:
     for item in config.checks:
         if isinstance(item, FilesCheckConfig):
             checks.append(FilesCheck(item, sandbox))
+        elif isinstance(item, HashCheckConfig):
+            checks.append(HashCheck(item, sandbox))
+        elif isinstance(item, SqliteCheckConfig):
+            checks.append(SqliteCheck(item, sandbox))
     return checks
 
 
