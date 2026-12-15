@@ -9,6 +9,13 @@ from restoredrill.dashboard.client import ApiClient, ApiError
 
 st.set_page_config(page_title="restoredrill: run details", layout="wide")
 
+# Streamlit sletter en widgets værdi fra st.session_state, når en kørsel af scriptet ikke
+# viser widget'en, og oversigtens to valg vises ikke her. Sætter vi værdien selv, er den
+# ikke længere en widgets værdi, og så bliver den, til brugeren kommer tilbage.
+for key in ("drill_filter", "run_id"):
+    if key in st.session_state:
+        st.session_state[key] = st.session_state[key]
+
 run_id = st.session_state.get("run_id")
 if run_id is None:
     st.info("Choose a run on the overview first (the first page in the sidebar).")

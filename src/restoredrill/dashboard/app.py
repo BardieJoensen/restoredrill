@@ -7,7 +7,7 @@ Streamlit kører hele scriptet forfra, hver gang brugeren ændrer noget. Det, de
 mellem kørslerne (den valgte drill og den valgte kørsel), ligger i st.session_state.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import streamlit as st
@@ -45,8 +45,9 @@ def status_of(drill: dict[str, Any]) -> str:
     """Kort status til tabellen: fejlede sidst, for gammel eller i orden."""
     if not drill["last_run"]["passed"]:
         return "❌ failing"
-    age = days_since(drill["last_passed_at"])
-    if age is not None and age > STALE_AFTER_DAYS:
+    # Samme regel som `restoredrill status`: mere end 7 dage, også 7 dage og 12 timer.
+    last_passed = datetime.fromisoformat(drill["last_passed_at"])
+    if datetime.now(UTC) - last_passed > timedelta(days=STALE_AFTER_DAYS):
         return "⚠️ stale"
     return "✅ ok"
 
@@ -75,7 +76,7 @@ st.dataframe(  # pyright: ignore[reportUnknownMemberType]
 
 st.subheader("Latest runs")
 # key="drill_filter": Streamlit gemmer valget i st.session_state, så det overlever, at
-# scriptet kører forfra, og at brugeren går til en anden side og tilbage.
+# scriptet kører forfra. Siden "run details" sørger for, at det også overlever et besøg der.
 names = [ALL] + [drill["drill"] for drill in drills]
 chosen = st.selectbox("Drill", names, key="drill_filter")
 try:

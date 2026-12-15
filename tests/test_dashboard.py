@@ -7,6 +7,7 @@ så siden, klienten og API'et bliver testet sammen, kun uden netværk ud af mask
 import socket
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,11 @@ def make_result(drill: str, started_at: str, passed: bool) -> RunResult:
     )
 
 
+def days_ago(days: float) -> str:
+    """Tidspunktet for `days` dage siden, regnet fra nu, så testene ikke bliver gamle."""
+    return (datetime.now(UTC) - timedelta(days=days)).isoformat()
+
+
 def serve(db: Path) -> Iterator[str]:
     """Kør API'et over historikken `db` i en tråd, og giv dets adresse videre."""
     server = make_server("127.0.0.1", 0, create_app(db, KEY))  # port 0: en ledig port
@@ -46,12 +52,15 @@ def serve(db: Path) -> Iterator[str]:
 
 @pytest.fixture
 def api_with_history(tmp_path: Path) -> Iterator[str]:
-    """Et API med tre kørsler af to drills."""
+    """Et API med fire kørsler af tre drills: én fejler, én er for gammel og én er i orden."""
     db = tmp_path / "history.db"
     store = Store(db)
-    store.save_run(make_result("nextcloud", "2026-12-13T03:00:00+00:00", True))
-    store.save_run(make_result("gitea", "2026-12-14T03:00:00+00:00", True))
-    store.save_run(make_result("nextcloud", "2026-12-15T03:00:00+00:00", False))
+    store.save_run(make_result("nextcloud", days_ago(2), True))  # kørsel 1
+    store.save_run(make_result("gitea", days_ago(1), True))  # kørsel 2
+    store.save_run(make_result("nextcloud", days_ago(0.5), False))  # kørsel 3: fejlede
+    # Kørsel 4: bestod for 7½ dage siden. `restoredrill status` kalder den for gammel ved
+    # 7 dage, så det skal dashboardet også gøre, selv om der kun er gået 7 hele dage.
+    store.save_run(make_result("wiki", days_ago(7.5), True))
     store.close()
     yield from serve(db)
 
@@ -99,6 +108,7 @@ def test_the_overview_shows_every_drill(
     assert "nextcloud" in text
     assert "gitea" in text
     assert "Failing 1" in text  # nextclouds seneste kørsel fejlede
+    assert "Not passed in 7 days 1" in text  # wiki
 
 
 def test_the_overview_with_an_empty_history_says_so(
@@ -144,21 +154,36 @@ def test_the_filter_is_kept_and_limits_the_runs(
     assert "nextcloud" not in runs_table
 
 
-def test_the_detail_page_shows_the_steps_of_the_chosen_run(
+def test_the_detail_page_shows_the_run_chosen_on_the_overview(
     monkeypatch: pytest.MonkeyPatch, api_with_history: str
 ) -> None:
-    overview = open_page(monkeypatch, api_with_history).run()
-    overview.selectbox(key="run_id").select(3).run()  # valgt på oversigten
-    detail = open_page(monkeypatch, api_with_history, "pages/run_details.py")
-    detail.session_state["run_id"] = overview.session_state["run_id"]
+    app = open_page(monkeypatch, api_with_history).run()
+    app.selectbox(key="drill_filter").select("nextcloud").run()
+    app.selectbox(key="run_id").select(3).run()
 
-    detail.run()
+    app.switch_page("pages/run_details.py").run()
 
-    assert not detail.exception
-    text = all_text(detail)
+    assert not app.exception
+    text = all_text(app)
     assert "Run 3: nextcloud" in text
     assert "important files" in text
     assert "a.txt: missing" in text
+
+
+def test_the_filter_and_the_run_survive_a_visit_to_the_detail_page(
+    monkeypatch: pytest.MonkeyPatch, api_with_history: str
+) -> None:
+    app = open_page(monkeypatch, api_with_history).run()
+    app.selectbox(key="drill_filter").select("nextcloud").run()
+    app.selectbox(key="run_id").select(1).run()  # ikke den første i listen
+    app.switch_page("pages/run_details.py").run()
+    app.run()  # brugeren genindlæser detaljesiden
+
+    assert "Run 1: nextcloud" in all_text(app)
+    app.switch_page("app.py").run()
+
+    assert app.session_state["drill_filter"] == "nextcloud"
+    assert app.session_state["run_id"] == 1
 
 
 def test_the_detail_page_without_a_chosen_run_says_what_to_do(
