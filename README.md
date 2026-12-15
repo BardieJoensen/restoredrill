@@ -151,6 +151,10 @@ token_env = "NTFY_TOKEN"  # kun hvis emnet er beskyttet: navnet på variablen, i
 Kørslen er gemt, før alarmen sendes. Kan ntfy ikke nås, skrives en advarsel, og exit-koden
 er den samme.
 
+Alarmen er valgfri: uden `[notify]` sendes ingen. Exit-koden (`1`, når øvelsen fejler) virker
+med alt, der allerede overvåger cron-jobs, fx en mail fra cron, systemd's `OnFailure=` eller
+[Healthchecks.io](https://healthchecks.io).
+
 ## API
 
 Et skrivebeskyttet HTTP-API over historikken, til dashboardet og andre programmer. Det er
