@@ -171,6 +171,11 @@ BAD_DRILL_FILES = {
         '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
         '[[checks]]\nname = "c"\nkind = "sqlite"\nsource = "data"\npath = "../x.db"\n'
     ),
+    "nul character in a check path": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "sqlite"\nsource = "data"\npath = "a\\u0000b.db"\n'
+    ),
     "negative row minimum": (
         'name = "demo"\n'
         '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'

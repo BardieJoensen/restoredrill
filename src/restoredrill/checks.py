@@ -6,7 +6,9 @@ et resultat, ikke et nedbrud.
 """
 
 import hashlib
+import shutil
 import sqlite3
+import tempfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -82,8 +84,9 @@ def _file_problem(root: Path, path: str) -> str | None:
             return "is a link that points outside the restored data"
         if not real_file.is_file():
             return "missing"
-    except (OSError, RuntimeError) as error:
+    except (OSError, RuntimeError, ValueError) as error:
         # OSError: fx et filnavn, systemet ikke kan håndtere. RuntimeError: links i ring.
+        # ValueError: fx et nul-tegn i stien.
         return f"cannot be examined ({error})"
     return None
 
@@ -130,27 +133,41 @@ class SqliteCheck(Check):
 
     def __init__(self, config: SqliteCheckConfig, sandbox: Path) -> None:
         super().__init__(config.name, config.kind)
+        self.sandbox = sandbox
         self.root = sandbox / config.source
         self.path = config.path
         self.min_rows = config.min_rows
 
     def run(self) -> CheckOutcome:
-        """Bestået, hvis SQLite selv siger, at filen er hel, og hver tabel har nok rækker."""
+        """Bestået, hvis SQLite selv siger, at filen er hel, og hver tabel har nok rækker.
+
+        Checket kører på en kopi i en midlertidig mappe og ikke på det gendannede data selv.
+        En database i WAL-tilstand får ellers lagt -shm- og -wal-filer ved siden af sig, også
+        når den kun åbnes til læsning, og tjenesten starter bagefter på netop de filer.
+        """
         root = self.root.resolve()
         problem = _file_problem(root, self.path)
         if problem is not None:
             return CheckOutcome(passed=False, message=f"{self.path}: {problem}")
         database = (root / self.path).resolve()
-        try:
-            # mode=ro: checket må kun læse. Selv et check må ikke ændre det, det skal bevise.
-            connection = sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True)
+        # Mappen laves i sandkassen, men uden for kildens mappe, og slettes efter `with`.
+        with tempfile.TemporaryDirectory(dir=self.sandbox) as scratch:
+            copy = Path(scratch) / database.name
             try:
-                return self._examine(connection)
-            finally:
-                connection.close()
-        except sqlite3.Error as error:
-            # Fx "file is not a database" eller "database disk image is malformed".
-            return CheckOutcome(passed=False, message=f"{self.path}: {error}")
+                shutil.copyfile(database, copy)
+                # Ændringer, der endnu kun står i WAL-filen, hører med til databasen.
+                wal = database.with_name(database.name + "-wal")
+                if wal.is_file():
+                    shutil.copyfile(wal, copy.with_name(copy.name + "-wal"))
+                connection = sqlite3.connect(copy)
+                try:
+                    return self._examine(connection)
+                finally:
+                    connection.close()
+            except (sqlite3.Error, OSError) as error:
+                # Fx "file is not a database", "database disk image is malformed" eller en fil,
+                # der ikke kan læses.
+                return CheckOutcome(passed=False, message=f"{self.path}: {error}")
 
     def _examine(self, connection: sqlite3.Connection) -> CheckOutcome:
         """Kør integritetstjekket og tæl rækkerne i de tabeller, drill-filen nævner."""
@@ -158,6 +175,10 @@ class SqliteCheck(Check):
         verdict = connection.execute("PRAGMA integrity_check").fetchone()[0]
         if verdict != "ok":
             return CheckOutcome(passed=False, message=f"{self.path}: integrity check: {verdict}")
+        tables = connection.execute("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'")
+        if tables.fetchone()[0] == 0:
+            # En tom fil er en "hel" database for SQLite, men en backup, der intet gav tilbage.
+            return CheckOutcome(passed=False, message=f"{self.path}: the database has no tables")
         problems: list[str] = []
         counts: list[str] = []
         for table, minimum in self.min_rows.items():
@@ -180,11 +201,13 @@ def _count_rows(connection: sqlite3.Connection, table: str) -> int | None:
     og kun et navn, der findes i databasen, bliver sat ind i SQL'en, i anførselstegn.
     """
     found = connection.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+        # COLLATE NOCASE: SQLite selv skelner ikke mellem store og små bogstaver i tabelnavne.
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE",
+        (table,),
     ).fetchone()
     if found is None:
         return None
-    quoted = '"' + table.replace('"', '""') + '"'  # et " i navnet skrives som "" i SQL
+    quoted = '"' + found[0].replace('"', '""') + '"'  # et " i navnet skrives som "" i SQL
     return connection.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0]
 
 

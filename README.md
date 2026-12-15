@@ -66,7 +66,8 @@ paths = ["notes.txt", "config/settings.ini"]
 Demoen bygger en lille backup af en note-app (en side, en fil og en SQLite-database) i en
 midlertidig mappe og kører alle slags checks på den. `--break database` fjerner databasen,
 og `--break file` ændrer en fil, hvis SHA-256 bliver tjekket. Begge giver exit 1, og tabellen
-siger hvorfor.
+siger hvorfor. Demoens kørsler gemmes i `demo-history.db` ved siden af den rigtige historik
+(eller i `--db`), så de aldrig blandes med de rigtige drills.
 
 ## Checks af data
 
@@ -86,8 +87,9 @@ min_rows = { notes = 20, users = 1 }   # tabel = mindste antal rækker
 ```
 
 `hash` beviser, at backup'en gav de samme bytes tilbage, ikke bare en fil med det rigtige
-navn. Brug en fil, der aldrig ændrer sig i driften. `sqlite` åbner databasen skrivebeskyttet,
-kører SQLites eget `PRAGMA integrity_check` og tæller rækkerne i de nævnte tabeller. Andre
+navn. Brug en fil, der aldrig ændrer sig i driften. `sqlite` tjekker en kopi af databasen
+(med dens `-wal`-fil, hvis den har en), så det gendannede data ikke ændres. Den kører SQLites
+eget `PRAGMA integrity_check`, kræver mindst én tabel og tæller rækkerne i de nævnte tabeller. Andre
 databaser (PostgreSQL, MySQL) tjekkes med et `exec`-check inde i stakken, med databasens
 eget værktøj.
 

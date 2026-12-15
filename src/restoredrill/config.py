@@ -243,7 +243,8 @@ def _leaves_folder(path: str) -> bool:
     der slet ikke kom fra backup'en.
     """
     parts = PurePosixPath(path).parts
-    return path.startswith("/") or ".." in parts
+    # Et nul-tegn kan ikke stå i et filnavn og ville få Python til at stoppe med en fejl.
+    return path.startswith("/") or ".." in parts or "\0" in path
 
 
 def _describe(error: ValidationError) -> str:

@@ -1,6 +1,7 @@
 """Tester de checks, der undersøger indholdet af det gendannede data: hash og SQLite."""
 
 import hashlib
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -172,3 +173,44 @@ def test_sqlite_table_names_are_not_sql(tmp_path: Path) -> None:
     assert not outcome.passed
     assert "is missing" in outcome.message
     assert make_sqlite_check(tmp_path, {"notes": 3}).run().passed
+
+
+def test_sqlite_leaves_a_wal_database_untouched_and_counts_its_wal(tmp_path: Path) -> None:
+    folder = tmp_path / "data"
+    folder.mkdir()
+    writer = sqlite3.connect(folder / "app.sqlite")
+    writer.execute("PRAGMA journal_mode = WAL")
+    writer.execute("PRAGMA wal_autocheckpoint = 0")  # rækkerne bliver i -wal-filen
+    writer.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY)")
+    writer.executemany("INSERT INTO notes DEFAULT VALUES", [()] * 30)
+    writer.commit()
+    # Som en backup taget af en kørende app: databasen og dens -wal-fil, kopieret uden at lukke.
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    for name in ["app.sqlite", "app.sqlite-wal"]:
+        (copy / name).write_bytes((folder / name).read_bytes())
+    writer.close()
+    shutil.rmtree(folder)
+    copy.rename(folder)
+    before = {path.name: path.read_bytes() for path in folder.iterdir()}
+
+    outcome = make_sqlite_check(tmp_path, {"notes": 30}).run()
+
+    assert outcome.passed, outcome.message
+    assert {path.name: path.read_bytes() for path in folder.iterdir()} == before
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["data"]  # ingen kopi tilbage
+
+
+def test_sqlite_fails_on_an_empty_file(tmp_path: Path) -> None:
+    write_file(tmp_path, "app.sqlite", b"")
+
+    outcome = make_sqlite_check(tmp_path).run()
+
+    assert not outcome.passed
+    assert "no tables" in outcome.message
+
+
+def test_sqlite_table_names_ignore_case_like_sqlite_does(tmp_path: Path) -> None:
+    make_database(tmp_path / "data" / "app.sqlite", rows=3)
+
+    assert make_sqlite_check(tmp_path, {"Notes": 3}).run().passed

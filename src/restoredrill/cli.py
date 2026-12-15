@@ -66,7 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     demo = commands.add_parser(
         "demo",
         parents=[drill_options],
-        help="run a built-in drill on a small synthetic backup (needs Docker)",
+        help="run a built-in drill on a small synthetic backup (needs Docker); "
+        "stored in demo-history.db next to the history unless --db is given",
     )
     demo.add_argument(
         "--break",
@@ -136,7 +137,9 @@ def demo_command(break_part: str | None, db_path: Path | None, workdir: Path | N
         # Mappen og alt i den slettes igen, når `with`-blokken slutter, også efter en fejl.
         with tempfile.TemporaryDirectory(prefix="restoredrill-demo-") as folder:
             drill_file = build_demo(Path(folder), break_part)
-            return run_command(drill_file, db_path, workdir)
+            # Demoen har sin egen historik, så den aldrig står i `status` for de rigtige drills.
+            demo_db = db_path or default_db_path().with_name("demo-history.db")
+            return run_command(drill_file, demo_db, workdir)
     except OSError as error:  # fx en fuld disk eller en temp-mappe, der ikke kan skrives i
         print_error(f"cannot build the demo backup: {error}")
         return EXIT_ENVIRONMENT

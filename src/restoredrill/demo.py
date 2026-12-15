@@ -5,13 +5,13 @@ aldrig ændrer sig, og en SQLite-database) og kører så den medfølgende drill-
 Med --break bliver backup'en ødelagt først, så man kan se, hvordan en fejlet øvelse ser ud.
 """
 
-import shutil
 import sqlite3
 from pathlib import Path
 
 # Drill-filen, Compose-filen og backup'ens tekstfiler ligger ved siden af denne fil og følger
 # med, når pakken installeres.
 DEMO_FILES = Path(__file__).parent / "demo_files"
+FILES = ["drill.toml", "compose.yml", "backup/index.html", "backup/uploads/welcome.txt"]
 NOTE_COUNT = 25  # drill-filen kræver mindst 20, så en hel database består
 
 # De måder, backup'en kan ødelægges på: navnet til --break og en forklaring til --help.
@@ -23,7 +23,12 @@ BREAKS = {
 
 def build_demo(folder: Path, break_part: str | None) -> Path:
     """Byg demoens backup og drill-fil i `folder`, og returnér stien til drill-filen."""
-    shutil.copytree(DEMO_FILES, folder, dirs_exist_ok=True)
+    for name in FILES:
+        # Kun indholdet kopieres. En installeret pakke kan være skrivebeskyttet, og de
+        # rettigheder må demoens filer ikke arve: --break skal kunne ændre dem.
+        target = folder / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((DEMO_FILES / name).read_bytes())
     backup = folder / "backup"
     _make_database(backup / "notes.sqlite")
     if break_part == "database":
