@@ -43,7 +43,9 @@ def check_engine() -> None:
     """
     finished = _docker(["info", "--format", "{{.OperatingSystem}}"], QUICK)
     if finished.exit_code != 0:
-        raise StackError(f"Docker does not answer: {_last_line(finished.stderr)}")
+        raise StackError(
+            f"Docker does not answer: {proc.last_line(finished.stderr) or 'no output'}"
+        )
     if "Docker Desktop" in finished.stdout:
         raise StackError(
             "a [stack] needs Docker Engine on Linux; "
@@ -158,7 +160,9 @@ class Stack:
         arguments = ["up", "--wait", "--wait-timeout", str(self.timeout)]
         finished = self._compose(arguments, self.timeout + SLACK)
         if finished.exit_code != 0:
-            raise StackError(f"the stack did not become ready: {_last_line(finished.stderr)}")
+            raise StackError(
+                f"the stack did not become ready: {proc.last_line(finished.stderr) or 'no output'}"
+            )
         # Compose kan melde exit 0, når --wait-timeout løber ud (set i CI). Derfor spørger vi
         # bagefter selv, om hver container kører og, hvis den har et healthcheck, er sund.
         not_ready = self._not_ready()
@@ -170,7 +174,7 @@ class Stack:
         """Tjenesterne, hvis container ikke kører eller ikke er sund endnu, med deres tilstand."""
         listed = self._compose(["ps", "--all", "--format", "json"], QUICK)
         if listed.exit_code != 0:
-            return [f"docker compose ps failed: {_last_line(listed.stderr)}"]
+            return [f"docker compose ps failed: {proc.last_line(listed.stderr) or 'no output'}"]
         text = listed.stdout.strip()
         # Nyere Compose skriver én JSON-linje pr. container, ældre én JSON-liste.
         if text.startswith("["):
@@ -215,7 +219,9 @@ class Stack:
         arguments = ["down", "--volumes", "--remove-orphans", "--rmi", "local", "--timeout", "0"]
         finished = self._compose(arguments, TEARDOWN)
         if finished.exit_code != 0:
-            raise StackError(f"docker compose down failed: {_last_line(finished.stderr)}")
+            raise StackError(
+                f"docker compose down failed: {proc.last_line(finished.stderr) or 'no output'}"
+            )
         remaining = self._remaining()
         if remaining:
             raise StackError(f"left in Docker after teardown: {', '.join(remaining)}")
@@ -265,9 +271,3 @@ def _docker(
         return proc.run(["docker", *arguments], timeout, env)
     except proc.ProcError as error:
         raise StackError(str(error)) from error
-
-
-def _last_line(text: str) -> str:
-    """Den sidste linje med indhold. Docker skriver forløbet først og selve fejlen til sidst."""
-    lines = [line.strip() for line in text.splitlines() if line.strip() != ""]
-    return lines[-1] if lines else "no output"

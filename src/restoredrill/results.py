@@ -2,16 +2,22 @@
 
 Det er dataclasses og ikke Pydantic-modeller, fordi programmet selv laver værdierne.
 Pydantic bruges der, hvor data kommer udefra og skal valideres (se config.py).
+
+Her står også to ting, flere dele af programmet skal være enige om: faserne, og hvornår en
+drill ikke har bestået længe nok til, at det er et problem.
 """
 
 from dataclasses import dataclass
+
+PHASES = ["fetch", "check", "cleanup"]  # et trins fase, i den rækkefølge de sker
+STALE_AFTER_DAYS = 7  # en drill, der ikke har bestået i så mange dage, er forældet
 
 
 @dataclass
 class StepResult:
     """Ét trin i en øvelse: en kilde, der blev hentet, eller et check, der blev kørt."""
 
-    phase: str  # "fetch" eller "check"
+    phase: str  # en af PHASES
     name: str  # navnet fra drill-filen
     kind: str  # typen fra drill-filen, fx "local" eller "files"
     passed: bool

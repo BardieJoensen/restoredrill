@@ -66,7 +66,8 @@ Det her virker:
 
 ## Prøv det
 
-Kræver [uv](https://docs.astral.sh/uv/).
+Kræver Linux og [uv](https://docs.astral.sh/uv/). Windows virker ikke: programmet bruger signaler og
+filrettigheder, som Windows ikke har.
 
 ```bash
 git clone https://github.com/BardieJoensen/restoredrill
@@ -87,8 +88,15 @@ Også efter en afbrydelse bliver stakken og sandkassen fjernet, før programmet 
 Som et program på maskinen, fra en udgivelse på GitHub:
 
 ```bash
-uv tool install git+https://github.com/BardieJoensen/restoredrill@v1.0.0
+uv tool install git+https://github.com/BardieJoensen/restoredrill@v1.0.1
 restoredrill --version
+```
+
+Eller prøv den uden at installere noget, fra TestPyPI. Afhængighederne (httpx, pydantic, rich)
+kommer fra det rigtige PyPI, fordi TestPyPI ikke har dem eller kun har meget gamle versioner:
+
+```bash
+uvx --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ restoredrill --version
 ```
 
 Selve øvelserne kører på maskinen, fordi de bruger dens Docker og restic. API'et og
@@ -149,6 +157,10 @@ token_env = "NTFY_TOKEN"  # kun hvis emnet er beskyttet: navnet på variablen, i
 
 Kørslen er gemt, før alarmen sendes. Kan ntfy ikke nås, skrives en advarsel, og exit-koden
 er den samme.
+
+Alarmen er valgfri: uden `[notify]` sendes ingen. Exit-koden (`1`, når øvelsen fejler) virker
+med alt, der allerede overvåger cron-jobs, fx en mail fra cron, systemd's `OnFailure=` eller
+[Healthchecks.io](https://healthchecks.io).
 
 ## API
 
@@ -383,5 +395,4 @@ uv run pre-commit install        # kør de hurtige tjek før hvert commit
 scripts/gate.sh --tier 1         # de hurtige tjek: ruff, pyright, unit-tests
 scripts/gate.sh                  # alle tjek, også integrationstests, en ren klon, wheel'et og
                                  # Docker-imaget (kræver Docker, restic, git og curl)
-uv run python scripts/gate_selftest.py   # bevis, at tjekkene kan fejle
 ```

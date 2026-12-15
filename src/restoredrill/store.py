@@ -56,7 +56,7 @@ class Store:
     def __init__(self, path: Path, read_only: bool = False) -> None:
         """Åbn historikken. Med read_only=True kan den kun læses, og en manglende fil oprettes ikke.
 
-        Kommandoerne, der kun viser historikken (og senere API'et), åbner den skrivebeskyttet:
+        Kommandoerne, der kun viser historikken, og API'et åbner den skrivebeskyttet:
         at se på historikken må ikke kunne ændre den.
         """
         if read_only:

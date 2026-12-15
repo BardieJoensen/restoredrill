@@ -74,6 +74,19 @@ class Source(ABC):
         Må aldrig ændre noget i selve backup'en. Rejser SourceError, hvis det mislykkes.
         """
 
+    def _check_free_space(self, needed: int, folder: Path, what: str) -> None:
+        """Stop, før noget hentes, hvis `folder` har mindre fri plads end `needed` bytes.
+
+        Hellere stoppe nu end at fylde disken halvvejs gennem gendannelsen. `what` er
+        "restore" eller "copy" og står i beskeden.
+        """
+        free = shutil.disk_usage(folder).free
+        if needed > free:
+            raise SourceSetupError(
+                f"not enough free disk space for source '{self.name}': the {what} needs "
+                f"{needed:,} bytes, and {folder} has {free:,} bytes free"
+            )
+
 
 class LocalSource(Source):
     """En backup, der ligger som en mappe på maskinen. Den kopieres ind i sandkassen."""
@@ -100,7 +113,7 @@ class LocalSource(Source):
             ) from error
         except OSError as error:
             raise SourceError(f"could not copy {self.path}: {error}") from error
-        file_count = sum(1 for path in target.rglob("*") if path.is_file())
+        file_count = _count_files(target)
         return f"copied {file_count} file(s) from {self.path}"
 
 
@@ -144,16 +157,9 @@ class ResticSource(Source):
         snapshot = self._find_snapshot()
         # <id>:<mappe> gendanner kun den mappe, og dens indhold lander direkte i `target`.
         restore = ["restore", f"{snapshot.id}:{self.path}", "--target", str(target)]
-        needed = self._restore_size(restore)
-        free = shutil.disk_usage(target.parent).free
-        if needed > free:
-            # Hellere stoppe nu end at fylde disken halvvejs gennem gendannelsen.
-            raise SourceSetupError(
-                f"not enough free disk space for source '{self.name}': the restore needs "
-                f"{needed:,} bytes, and {target.parent} has {free:,} bytes free"
-            )
+        self._check_free_space(self._restore_size(restore), target.parent, "restore")
         self._restic(restore, RESTORE)
-        file_count = sum(1 for path in target.rglob("*") if path.is_file())
+        file_count = _count_files(target)
         return (
             f"restored {file_count} file(s) from snapshot {snapshot.short_id} "
             f"(taken {snapshot.taken_at}) in {self.repository}"
@@ -169,7 +175,7 @@ class ResticSource(Source):
         found = _parse_json(finished.stdout)
         if not found:
             # restic skriver en tom liste og exit-kode 0, når intet passer, og grunden på stderr.
-            reason = _last_line(finished.stderr)
+            reason = proc.last_line(finished.stderr)
             raise SourceError(f"no snapshot '{self.snapshot}' in {self.repository}: {reason}")
         try:
             newest = found[-1]
@@ -188,7 +194,7 @@ class ResticSource(Source):
         med en opsummering i JSON på sidste linje.
         """
         finished = self._restic([*restore, "--dry-run", "--json"], RESTORE)
-        summary = _parse_json(_last_line(finished.stdout))
+        summary = _parse_json(proc.last_line(finished.stdout))
         try:
             return int(summary["total_bytes"])
         except (KeyError, TypeError, ValueError) as error:
@@ -219,7 +225,7 @@ class ResticSource(Source):
         if finished.exit_code == RESTIC_NO_REPOSITORY:
             raise SourceError(f"no restic repository at {self.repository}")
         if finished.exit_code != 0:
-            details = _last_line(finished.stderr) or f"exit code {finished.exit_code}"
+            details = proc.last_line(finished.stderr) or f"exit code {finished.exit_code}"
             raise SourceError(f"restic failed: {_hide(details, password)}")
         return finished
 
@@ -243,16 +249,9 @@ class RcloneSource(Source):
             )
 
     def fetch(self, target: Path) -> str:
-        needed = self._size()
-        free = shutil.disk_usage(target.parent).free
-        if needed > free:
-            # Hellere stoppe nu end at fylde disken halvvejs gennem kopien.
-            raise SourceSetupError(
-                f"not enough free disk space for source '{self.name}': the copy needs "
-                f"{needed:,} bytes, and {target.parent} has {free:,} bytes free"
-            )
+        self._check_free_space(self._size(), target.parent, "copy")
         self._rclone(["copy", self.remote, str(target)], RESTORE)
-        file_count = sum(1 for path in target.rglob("*") if path.is_file())
+        file_count = _count_files(target)
         if file_count == 0:
             # rclone kopierer en tom mappe uden fejl og laver ikke engang målet. En backup uden
             # filer er ikke en backup, og checkene bagefter ville fejle med en uklar grund.
@@ -274,7 +273,7 @@ class RcloneSource(Source):
         except proc.ProcError as error:
             raise SourceError(str(error)) from error
         if finished.exit_code != 0:
-            details = _last_line(finished.stderr) or f"exit code {finished.exit_code}"
+            details = proc.last_line(finished.stderr) or f"exit code {finished.exit_code}"
             raise SourceError(f"rclone could not read {self.remote}: {details}")
         return finished
 
@@ -304,10 +303,9 @@ def _parse_json(text: str) -> Any:
         raise SourceError(f"unexpected answer from restic: {error}") from error
 
 
-def _last_line(text: str) -> str:
-    """Den sidste linje med indhold. restic slutter sine beskeder med det vigtigste."""
-    lines = [line for line in text.splitlines() if line.strip()]
-    return lines[-1].strip() if lines else ""
+def _count_files(folder: Path) -> int:
+    """Antallet af filer i en mappe og alle dens undermapper."""
+    return sum(1 for path in folder.rglob("*") if path.is_file())
 
 
 def _hide(text: str, password: str) -> str:

@@ -1,4 +1,4 @@
-"""Dashboardets klient til API'et. Hver slags fejl har sin egen type, så siden kan sige hvad.
+"""Dashboardets klient til API'et. Enhver fejl bliver til en ApiError med en besked, siden kan vise.
 
 Dashboardet læser aldrig historik-filen selv. Det spørger API'et over HTTP, så det kan køre
 i sin egen container og kun kender API'ets adresse og nøgle.
@@ -13,23 +13,8 @@ TIMEOUT = 5  # sekunder: en side, der venter længere, føles død
 
 
 class ApiError(Exception):
-    """Fælles forælder: API'et kunne ikke give et svar. Beskeden kan vises direkte."""
-
-
-class ApiUnreachable(ApiError):
-    """Der er ingen forbindelse til API'et: det kører ikke, eller adressen er forkert."""
-
-
-class ApiTimeout(ApiError):
-    """API'et svarede ikke i tide."""
-
-
-class ApiUnauthorized(ApiError):
-    """API'et afviste nøglen (401)."""
-
-
-class ApiServerError(ApiError):
-    """API'et svarede med en fejl (fx 500 eller 503) eller med noget, der ikke er JSON."""
+    """API'et kunne ikke give et svar: det kører ikke, svarer ikke i tide, afviser nøglen eller
+    svarer med en fejl. Beskeden siger hvilket og kan vises direkte."""
 
 
 class ApiClient:
@@ -65,22 +50,22 @@ class ApiClient:
         return self._get(f"/api/runs/{run_id}", {}, missing_is_none=True)
 
     def _get(self, path: str, params: dict[str, str | int], missing_is_none: bool = False) -> Any:
-        """Send én GET og lav enhver fejl om til en af fejltyperne ovenfor."""
+        """Send én GET og lav enhver fejl om til en ApiError."""
         url = f"{self.base_url}{path}"
         try:
             with httpx.Client(transport=self.transport, timeout=TIMEOUT) as client:
                 response = client.get(url, params=params, headers={"X-API-Key": self.api_key})
         except httpx.TimeoutException as error:
-            raise ApiTimeout(f"the API at {self.base_url} did not answer in time") from error
+            raise ApiError(f"the API at {self.base_url} did not answer in time") from error
         except httpx.HTTPError as error:
-            raise ApiUnreachable(f"cannot reach the API at {self.base_url}: {error}") from error
+            raise ApiError(f"cannot reach the API at {self.base_url}: {error}") from error
         if response.status_code == 404 and missing_is_none:
             return None
         if response.status_code == 401:
-            raise ApiUnauthorized("the API refused the API key (RESTOREDRILL_API_KEY)")
+            raise ApiError("the API refused the API key (RESTOREDRILL_API_KEY)")
         if response.status_code != 200:
-            raise ApiServerError(f"the API answered {response.status_code}: {response.text[:200]}")
+            raise ApiError(f"the API answered {response.status_code}: {response.text[:200]}")
         try:
             return response.json()
         except ValueError as error:
-            raise ApiServerError(f"the API's answer from {url} is not JSON") from error
+            raise ApiError(f"the API's answer from {url} is not JSON") from error

@@ -13,9 +13,9 @@ from typing import Any
 import streamlit as st
 
 from restoredrill.dashboard.client import ApiClient, ApiError
+from restoredrill.results import STALE_AFTER_DAYS  # samme grænse som `restoredrill status`
 
 ALL = "All drills"
-STALE_AFTER_DAYS = 7  # samme grænse som `restoredrill status` bruger som standard
 
 st.set_page_config(page_title="restoredrill", layout="wide")
 st.title("restoredrill")

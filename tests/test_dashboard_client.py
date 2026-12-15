@@ -1,17 +1,11 @@
-"""Tester dashboardets API-klient med en falsk transport: hver slags fejl får sin egen type."""
+"""Tester dashboardets API-klient med en falsk transport: hver slags fejl får sin egen besked."""
 
 from collections.abc import Callable
 
 import httpx
 import pytest
 
-from restoredrill.dashboard.client import (
-    ApiClient,
-    ApiServerError,
-    ApiTimeout,
-    ApiUnauthorized,
-    ApiUnreachable,
-)
+from restoredrill.dashboard.client import ApiClient, ApiError
 
 URL = "http://api.example:5000"
 
@@ -71,20 +65,20 @@ def test_an_unknown_run_is_none() -> None:
 
 
 @pytest.mark.parametrize(
-    ("handler", "error_type"),
+    ("handler", "message"),
     [
-        (fail_with(httpx.ConnectError("connection refused")), ApiUnreachable),
-        (fail_with(httpx.ReadTimeout("timed out")), ApiTimeout),
-        (answer(401, {"error": "missing or wrong X-API-Key header"}), ApiUnauthorized),
-        (answer(500, {"error": "boom"}), ApiServerError),
-        (answer(503, {"error": "the history cannot be read"}), ApiServerError),
+        (fail_with(httpx.ConnectError("connection refused")), "cannot reach the API"),
+        (fail_with(httpx.ReadTimeout("timed out")), "did not answer in time"),
+        (answer(401, {"error": "missing or wrong X-API-Key header"}), "refused the API key"),
+        (answer(500, {"error": "boom"}), "answered 500"),
+        (answer(503, {"error": "the history cannot be read"}), "answered 503"),
     ],
     ids=["down", "timeout", "401", "500", "503"],
 )
-def test_each_failure_has_its_own_type(
-    handler: Callable[[httpx.Request], httpx.Response], error_type: type[Exception]
+def test_each_failure_is_an_api_error_that_says_what_went_wrong(
+    handler: Callable[[httpx.Request], httpx.Response], message: str
 ) -> None:
-    with pytest.raises(error_type):
+    with pytest.raises(ApiError, match=message):
         client_for(handler).drills()
 
 
@@ -92,7 +86,7 @@ def test_an_answer_that_is_not_json_is_a_server_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text="<html>a proxy error page</html>")
 
-    with pytest.raises(ApiServerError, match="not JSON"):
+    with pytest.raises(ApiError, match="not JSON"):
         client_for(handler).drills()
 
 

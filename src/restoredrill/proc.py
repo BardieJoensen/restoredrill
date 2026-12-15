@@ -1,4 +1,4 @@
-"""Den ene indgang til programmer uden for Python (docker, og senere restic).
+"""Den ene indgang til programmer uden for Python (docker, restic og rclone).
 
 Alle steder, der skal køre et program, kalder run() her. Så er der ét sted, der sørger for,
 at kommandoen har en tidsgrænse, at dens output bliver gemt i stedet for at ryge i terminalen,
@@ -52,3 +52,13 @@ def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -
         # Fx FileNotFoundError, når programmet ikke er installeret.
         raise ProcError(f"cannot run {command[0]}: {error.strerror}") from error
     return Finished(completed.returncode, completed.stdout, completed.stderr)
+
+
+def last_line(text: str) -> str:
+    """Den sidste linje med indhold, eller "" hvis der ingen er.
+
+    docker, restic og rclone skriver forløbet først og selve fejlen til sidst, så det er den
+    sidste linje, brugeren skal se.
+    """
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return lines[-1] if lines else ""
