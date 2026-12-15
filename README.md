@@ -20,10 +20,27 @@ fra cron, og gemmer hver kørsel som bevis.
 Hvad findes i forvejen? Backup-værktøjerne kan selv tjekke deres backup:
 `restic check --read-data` læser alle data i repository'et og tjekker, at de er hele, og
 duplicitys `verify` sammenligner backup'en med filerne på maskinen. Begge svarer på, om
-backup'en kan læses. Ingen af dem starter tjenesten på det gendannede data, tjekker at den
-svarer, eller gemmer en historik over øvelserne. Det er det, `restoredrill` lægger oveni:
-checks af både data og den kørende tjeneste, data fra en mappe, restic eller rclone, og en historik
-med rapport, API og dashboard.
+backup'en kan læses, ikke på, om tjenesten kan komme op at køre igen.
+
+To nyere værktøjer går et skridt videre, begge kun for restic:
+
+- [restorable](https://github.com/restorable-dev/restorable) (Go) gendanner det nyeste
+  snapshot fra ét restic-repository, tjekker filer og databaser, starter ét Docker-image på
+  det gendannede data og måler, hvor lang tid gendannelsen tog.
+- [restverify](https://github.com/niffyhunt/restverify) (Python) gendanner et snapshot,
+  sammenligner det med de originale filer og gemmer en historik med et lille dashboard. Den
+  starter ikke tjenesten.
+
+`restoredrill` gør tre ting, som ingen af dem gør:
+
+1. **Hele tjenesten, ikke ét image.** Tjenestens egen Compose-fil starter app, database og
+   resten sammen i en isoleret stak oven på det gendannede data, og checks spørger den
+   kørende tjeneste over HTTP og med kommandoer i containeren.
+2. **Flere kilder i én øvelse, ikke kun restic.** En tjeneste kan have filerne i restic og
+   database-dumpet som en rclone-kopi på en NAS eller i skyen. Én øvelse henter fra dem alle.
+3. **Tiden for hele gendannelsen, fase for fase.** Hver fase bliver timet og gemt, så
+   historikken, rapporten, API'et og dashboardet viser, hvor lang tid det tager at få hele
+   tjenesten tilbage, og hvornår det sidst lykkedes.
 
 ## Status
 
