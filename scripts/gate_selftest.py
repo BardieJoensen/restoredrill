@@ -99,6 +99,24 @@ DEFECTS = [
         expect="test_validator_refuses[published port]",
     ),
     Defect(
+        name="a secret in the output: restic's output is shown unmasked",
+        file="src/restoredrill/sources.py",
+        old='return text.replace(password, "***")',
+        new="return text",
+        tier="1",
+        expect="test_a_password_in_restics_output_is_hidden",
+    ),
+    Defect(
+        name="backup written to: restic runs without --no-lock",
+        file="src/restoredrill/sources.py",
+        old='"--no-lock", "--no-cache", *arguments',
+        new='"--no-cache", *arguments',
+        # Den hurtige test fanger den allerede. Den rigtige restic fejler også på det
+        # skrivebeskyttede repository i integrationstesten, men porten stopper før.
+        tier="1",
+        expect="test_every_command_is_read_only",
+    ),
+    Defect(
         name="stack not torn down after the drill",
         file="src/restoredrill/runner.py",
         old="if stack is not None and stack.started:",

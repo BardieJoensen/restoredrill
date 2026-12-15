@@ -19,6 +19,7 @@ from rich.table import Table
 from restoredrill.config import ConfigError, load_drill
 from restoredrill.results import RunResult
 from restoredrill.runner import STOP_SIGNALS, Interrupted, SandboxError, run_drill
+from restoredrill.sources import SourceSetupError
 from restoredrill.stack import StackError
 from restoredrill.store import Store, default_db_path
 
@@ -85,8 +86,9 @@ def run_command(drill_file: Path, db_path: Path | None, workdir: Path | None) ->
     except ConfigError as error:  # brugeren skal rette drill-filen eller et argument
         print_error(str(error))
         return EXIT_USAGE
-    except (SandboxError, StackError) as error:
-        # Maskinen skal rettes: rettigheder, en fuld disk, eller Docker mangler eller svarer ikke.
+    except (SandboxError, StackError, SourceSetupError) as error:
+        # Maskinen skal rettes: rettigheder, en fuld disk, restic eller Docker mangler eller svarer
+        # ikke, eller en miljøvariabel med en adgangskode er ikke sat.
         print_error(str(error))
         return EXIT_ENVIRONMENT
     except Interrupted as error:  # runner.py har ryddet op og siger i beskeden, hvordan det gik
