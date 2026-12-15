@@ -177,6 +177,14 @@ DEFECTS = [
         expect="test_rclone.py::test_every_command_is_read_only",
     ),
     Defect(
+        name="a sandbox inside an rclone remote is allowed",
+        file="src/restoredrill/sources.py",
+        old='if not str(answer["String"]).startswith("Local file system at "):',
+        new="if True:",
+        tier="1",
+        expect="test_rclone_folder_is_the_local_folder_or_none",
+    ),
+    Defect(
         name="broken backup passes: the demo without its database",
         file="src/restoredrill/demo.py",
         old='(backup / "notes.sqlite").unlink()',
