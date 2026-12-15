@@ -138,7 +138,9 @@ DEFECTS = [
         name="status calls a stale drill fresh",
         file="src/restoredrill/cli.py",
         old="if age > limit:",
-        new="if False:",
+        # Grænsen ganges op, så `limit` stadig bruges: ellers fanger ruff den ubrugte
+        # variabel, og porten bliver rød af den forkerte grund.
+        new="if age > limit * 1000:",
         tier="1",
         expect="test_status_is_1_when_a_drill_has_not_passed_within_its_limit",
     ),
