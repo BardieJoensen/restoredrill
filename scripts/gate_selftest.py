@@ -145,6 +145,14 @@ DEFECTS = [
         expect="test_status_is_1_when_a_drill_has_not_passed_within_its_limit",
     ),
     Defect(
+        name="invalid image name for a random sandbox name",
+        file="src/restoredrill/stack.py",
+        old='self.project = sandbox.name.replace("_", "-")',
+        new="self.project = sandbox.name",
+        tier="1",
+        expect="test_the_project_name_gives_valid_image_names",
+    ),
+    Defect(
         name="broken backup passes: the demo without its database",
         file="src/restoredrill/demo.py",
         old='(backup / "notes.sqlite").unlink()',
