@@ -50,8 +50,21 @@ class ResticSourceConfig(StrictModel):
     path: str = Field(default="/", pattern="^/")
 
 
-# En kilde er én af de to slags, valgt ud fra feltet `kind` (se CheckConfig nedenfor).
-SourceConfig = Annotated[LocalSourceConfig | ResticSourceConfig, Field(discriminator="kind")]
+class RcloneSourceConfig(StrictModel):
+    """En backup, rclone kan læse: en kopi på en NAS, i skyen eller et andet sted."""
+
+    name: str = Field(min_length=1)
+    kind: Literal["rclone"]
+    # "<remote>:<sti>", hvor remoten står i brugerens rclone.conf. Navnet må ikke begynde med
+    # "-": teksten sendes til rclone som argument og ville ellers blive læst som en indstilling.
+    # Kolonet skal med; uden det læser rclone teksten som en mappe på maskinen (brug "local").
+    remote: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.+@ -]*:[^\n]*$")
+
+
+# En kilde er én af tre slags, valgt ud fra feltet `kind` (se CheckConfig nedenfor).
+SourceConfig = Annotated[
+    LocalSourceConfig | ResticSourceConfig | RcloneSourceConfig, Field(discriminator="kind")
+]
 
 
 class FilesCheckConfig(StrictModel):
@@ -183,6 +196,8 @@ def load_drill(drill_file: Path) -> DrillConfig:
         if isinstance(source, LocalSourceConfig):
             source.path = (drill_file.parent / source.path).resolve()
             continue
+        if not isinstance(source, ResticSourceConfig):
+            continue  # en rclone-remote slås op i rclone.conf og har ingen sti at rette
         if PASSWORD_IN_URL.search(source.repository):
             raise ConfigError(
                 f"{drill_file}: source '{source.name}' has a password in its repository address; "

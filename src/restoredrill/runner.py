@@ -24,6 +24,7 @@ from restoredrill.config import (
     HashCheckConfig,
     HttpCheckConfig,
     LocalSourceConfig,
+    ResticSourceConfig,
     SqliteCheckConfig,
     restic_folder,
 )
@@ -222,11 +223,14 @@ def _backup_folders(config: DrillConfig) -> list[tuple[str, Path]]:
     """Kildernes navne og de mapper på maskinen, deres backup ligger i.
 
     Et restic-repository på en anden maskine (fx sftp:…) har ingen mappe her og er ikke med.
+    Det har en rclone-remote heller ikke: dens mappe kender kun rclone.conf.
     """
     folders: list[tuple[str, Path]] = []
     for source in config.sources:
         if isinstance(source, LocalSourceConfig):
             folders.append((source.name, source.path))
+            continue
+        if not isinstance(source, ResticSourceConfig):
             continue
         folder = restic_folder(source.repository)  # load_drill() har gjort stien absolut
         if folder is not None:
