@@ -27,7 +27,8 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Kilde: rclone | på vej |
 | Check: en fils SHA-256; en SQLite-database er hel og har rækker nok | ja |
 | Indbygget demo, også med en ødelagt backup | ja (kræver Docker) |
-| API og dashboard | på vej |
+| Skrivebeskyttet API (Flask) med nøgle og `swagger.json` | ja |
+| Dashboard | på vej |
 
 ## Prøv det
 
@@ -102,6 +103,30 @@ token_env = "NTFY_TOKEN"  # kun hvis emnet er beskyttet: navnet på variablen, i
 
 Kørslen er gemt, før alarmen sendes. Kan ntfy ikke nås, skrives en advarsel, og exit-koden
 er den samme.
+
+## API
+
+Et skrivebeskyttet HTTP-API over historikken, til dashboardet og andre programmer. Det er
+en valgfri del: `uv sync --extra web` (eller `pip install "restoredrill[web]"`).
+
+```bash
+export RESTOREDRILL_API_KEY='en-lang-tilfældig-nøgle'
+uv run flask --app "restoredrill.api:app_from_environment()" run
+curl -H "X-API-Key: $RESTOREDRILL_API_KEY" http://127.0.0.1:5000/api/drills
+```
+
+| Metode og sti | Svar |
+|---|---|
+| `GET /health` | `{"status": "ok"}`, uden nøgle |
+| `GET /swagger.json` | Beskrivelsen af API'et (OpenAPI 3), uden nøgle |
+| `GET /api/runs?drill=&limit=` | De nyeste kørsler først |
+| `GET /api/runs/<id>` | Én kørsel med alle trin; 404, hvis den ikke findes |
+| `GET /api/drills` | Hver drill med seneste kørsel og hvornår den sidst bestod |
+
+Uden den rigtige `X-API-Key` svarer `/api` med 401. API'et starter ikke uden
+`RESTOREDRILL_API_KEY`, og det kan kun læse: øvelser startes på maskinen, ikke over HTTP.
+Alle fejl er JSON (`{"error": "..."}`). En test sammenligner `swagger.json` med appens routes,
+så dokumentationen ikke kan glide fra koden.
 
 ## Checks af data
 
@@ -242,6 +267,7 @@ containers adresse fra værten, så dér stopper øvelsen med exit 3 og en beske
 | `src/restoredrill/store.py` | Historikken (sqlite3): gemme og læse kørsler |
 | `src/restoredrill/report.py` | Bevis-rapporten for én kørsel i Markdown |
 | `src/restoredrill/notify.py` | Alarmen til ntfy (httpx) |
+| `src/restoredrill/api.py`, `swagger.json` | Det skrivebeskyttede API (Flask) og dets beskrivelse |
 
 ## Udvikling
 

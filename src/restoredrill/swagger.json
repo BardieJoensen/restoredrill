@@ -1,0 +1,143 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "restoredrill API",
+    "version": "1.0.0",
+    "description": "Read-only access to the history of restore drills. Every path under /api needs the header X-API-Key."
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": { "type": "apiKey", "in": "header", "name": "X-API-Key" }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": { "error": { "type": "string" } },
+        "required": ["error"]
+      },
+      "RunSummary": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 12 },
+          "drill": { "type": "string", "example": "nextcloud" },
+          "started_at": { "type": "string", "format": "date-time", "example": "2026-12-15T03:00:00+00:00" },
+          "seconds": { "type": "number", "example": 84.2 },
+          "passed": { "type": "boolean" }
+        },
+        "required": ["id", "drill", "started_at", "seconds", "passed"]
+      },
+      "Step": {
+        "type": "object",
+        "properties": {
+          "phase": { "type": "string", "enum": ["fetch", "check", "cleanup"] },
+          "name": { "type": "string", "example": "important files" },
+          "kind": { "type": "string", "example": "files" },
+          "passed": { "type": "boolean" },
+          "message": { "type": "string", "example": "all 3 files present" },
+          "seconds": { "type": "number", "example": 0.02 }
+        },
+        "required": ["phase", "name", "kind", "passed", "message", "seconds"]
+      },
+      "Run": {
+        "allOf": [
+          { "$ref": "#/components/schemas/RunSummary" },
+          {
+            "type": "object",
+            "properties": { "steps": { "type": "array", "items": { "$ref": "#/components/schemas/Step" } } },
+            "required": ["steps"]
+          }
+        ]
+      },
+      "Drill": {
+        "type": "object",
+        "properties": {
+          "drill": { "type": "string", "example": "nextcloud" },
+          "last_run": { "$ref": "#/components/schemas/RunSummary" },
+          "last_passed_at": { "type": "string", "format": "date-time", "nullable": true }
+        },
+        "required": ["drill", "last_run", "last_passed_at"]
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "The X-API-Key header is missing or wrong",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "HistoryUnreadable": {
+        "description": "The history database exists but cannot be read",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Is the API running? Needs no key.",
+        "responses": {
+          "200": {
+            "description": "The API is running",
+            "content": { "application/json": { "schema": { "type": "object", "properties": { "status": { "type": "string", "example": "ok" } } } } }
+          }
+        }
+      }
+    },
+    "/swagger.json": {
+      "get": {
+        "summary": "This document. Needs no key.",
+        "responses": { "200": { "description": "The OpenAPI description", "content": { "application/json": {} } } }
+      }
+    },
+    "/api/runs": {
+      "get": {
+        "summary": "The latest runs, newest first",
+        "security": [{ "apiKey": [] }],
+        "parameters": [
+          { "name": "drill", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Only runs of this drill" },
+          { "name": "limit", "in": "query", "required": false, "schema": { "type": "integer", "minimum": 1, "maximum": 500, "default": 50 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The runs; an empty list when there is no history yet",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/RunSummary" } } } }
+          },
+          "400": {
+            "description": "limit is not a whole number from 1 to 500",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "503": { "$ref": "#/components/responses/HistoryUnreadable" }
+        }
+      }
+    },
+    "/api/runs/{run_id}": {
+      "get": {
+        "summary": "One run with all its steps",
+        "security": [{ "apiKey": [] }],
+        "parameters": [{ "name": "run_id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "The run", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Run" } } } },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "404": {
+            "description": "There is no run with this id",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "503": { "$ref": "#/components/responses/HistoryUnreadable" }
+        }
+      }
+    },
+    "/api/drills": {
+      "get": {
+        "summary": "Every drill with its last run and when it last passed",
+        "security": [{ "apiKey": [] }],
+        "responses": {
+          "200": {
+            "description": "The drills, by name; an empty list when there is no history yet",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Drill" } } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "503": { "$ref": "#/components/responses/HistoryUnreadable" }
+        }
+      }
+    }
+  }
+}
