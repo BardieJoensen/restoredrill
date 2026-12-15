@@ -2,10 +2,12 @@
 
 Exit-koden er programmets svar til cron og scripts:
 0 = øvelsen bestod, 1 = øvelsen fejlede, 2 = drill-filen eller argumenterne er forkerte,
-3 = noget i omgivelserne mangler eller virker ikke (her: historikken kan ikke skrives).
+3 = noget i omgivelserne mangler eller virker ikke (fx Docker, eller historikken kan ikke
+skrives), 130 = øvelsen blev afbrudt med Ctrl+C, SIGTERM eller SIGHUP.
 """
 
 import argparse
+import signal
 import sqlite3
 from importlib.metadata import version
 from pathlib import Path
@@ -16,13 +18,15 @@ from rich.table import Table
 
 from restoredrill.config import ConfigError, load_drill
 from restoredrill.results import RunResult
-from restoredrill.runner import SandboxError, run_drill
+from restoredrill.runner import STOP_SIGNALS, Interrupted, SandboxError, run_drill
+from restoredrill.stack import StackError
 from restoredrill.store import Store, default_db_path
 
 EXIT_PASSED = 0
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 EXIT_ENVIRONMENT = 3
+EXIT_INTERRUPTED = 130  # 128 + 2 (nummeret på SIGINT): det, en shell selv melder efter Ctrl+C
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -56,8 +60,19 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Programmets indgang. Returnerer exit-koden; argv=None betyder "læs sys.argv"."""
     args = build_parser().parse_args(argv)
-    # Der findes kun kommandoen "run" indtil videre, og argparse afviser alt andet.
-    return run_command(args.drill_file, args.db, args.workdir)
+    # Ctrl+C (SIGINT) rejser KeyboardInterrupt i Python. SIGTERM (fra `kill` og systemd) og
+    # SIGHUP (terminalen eller ssh-forbindelsen blev lukket) ville derimod slå programmet
+    # ihjel på stedet, uden oprydning. Alle tre får her den samme behandling, så en øvelse
+    # altid når at rydde op efter sig.
+    for number in STOP_SIGNALS:
+        signal.signal(number, signal.default_int_handler)
+    try:
+        # Der findes kun kommandoen "run" indtil videre, og argparse afviser alt andet.
+        return run_command(args.drill_file, args.db, args.workdir)
+    except KeyboardInterrupt:
+        # Afbrudt uden for selve øvelsen, fx mens resultatet blev gemt. Intet at rydde op.
+        print_error("interrupted")
+        return EXIT_INTERRUPTED
 
 
 def run_command(drill_file: Path, db_path: Path | None, workdir: Path | None) -> int:
@@ -70,9 +85,13 @@ def run_command(drill_file: Path, db_path: Path | None, workdir: Path | None) ->
     except ConfigError as error:  # brugeren skal rette drill-filen eller et argument
         print_error(str(error))
         return EXIT_USAGE
-    except SandboxError as error:  # maskinen skal rettes, fx rettigheder eller en fuld disk
+    except (SandboxError, StackError) as error:
+        # Maskinen skal rettes: rettigheder, en fuld disk, eller Docker mangler eller svarer ikke.
         print_error(str(error))
         return EXIT_ENVIRONMENT
+    except Interrupted as error:  # runner.py har ryddet op og siger i beskeden, hvordan det gik
+        print_error(str(error))
+        return EXIT_INTERRUPTED
     print_result(output, result)
 
     try:

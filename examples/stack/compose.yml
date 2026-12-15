@@ -1,0 +1,19 @@
+# Tjenesten, sådan som den startes under øvelsen: en lille webserver oven på det gendannede data.
+# restoredrill sætter RESTOREDRILL_SANDBOX til mappen med det gendannede data, og hver kilde
+# ligger i en undermappe med kildens navn (her "site").
+services:
+  web:
+    image: busybox:1.37
+    command: ["httpd", "-f", "-p", "80", "-h", "/www"]
+    volumes:
+      - ${RESTOREDRILL_SANDBOX}/site:/www:ro
+    # `up --wait` venter, til dette svarer. Uden et healthcheck ved Docker kun, at processen
+    # er startet, ikke at den er klar til at svare.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 1s
+      retries: 30
+
+networks:
+  default:
+    internal: true   # ingen vej ud: tjenesten kan hverken ringe hjem eller sende mail
