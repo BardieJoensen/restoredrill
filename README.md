@@ -171,6 +171,8 @@ curl http://127.0.0.1:5000/health    # API'et
 docker compose down
 ```
 
+Mappen med historikken skal kunne læses af alle (fx `chmod 755` på mappen og `644` på
+`history.db`), fordi containeren kører som en anden bruger end din.
 `.env` er i `.gitignore` og `.dockerignore`, så nøglen hverken kommer i git eller i imaget.
 Mangler nøglen, stopper API'et med en besked i stedet for at starte uden.
 

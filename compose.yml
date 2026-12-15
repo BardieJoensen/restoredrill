@@ -15,8 +15,16 @@ services:
     environment:
       RESTOREDRILL_DB: /data/history.db
     volumes:
-      # Historikken fra maskinen, kun til læsning: API'et kan ikke ændre den.
-      - ${RESTOREDRILL_HISTORY_DIR:?set RESTOREDRILL_HISTORY_DIR in .env}:/data:ro
+      # Historikken fra maskinen, kun til læsning: API'et kan ikke ændre den. Mappen skal
+      # findes og kunne læses af alle (fx 755, og 644 for history.db): containeren kører som
+      # en anden bruger end din. create_host_path: false: en stavefejl i stien giver en fejl
+      # i stedet for en ny, tom mappe.
+      - type: bind
+        source: ${RESTOREDRILL_HISTORY_DIR:?set RESTOREDRILL_HISTORY_DIR in .env}
+        target: /data
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       # Kun på maskinens egen adresse. Skal andre kunne nå det, så sæt en reverse proxy foran.
       - "127.0.0.1:${RESTOREDRILL_API_PORT:-5000}:5000"
