@@ -7,9 +7,7 @@ i historikken, og der står aldrig en adgangskode (se sources.py), så den indeh
 
 from datetime import UTC, datetime
 
-from restoredrill.results import StoredRun
-
-PHASES = ["fetch", "check", "cleanup"]  # rækkefølgen, de sker i
+from restoredrill.results import PHASES, StoredRun
 
 
 def build_report(stored: StoredRun) -> str:

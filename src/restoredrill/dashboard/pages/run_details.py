@@ -6,6 +6,7 @@ Kørslen er den, brugeren valgte på oversigten. Valget ligger i st.session_stat
 import streamlit as st
 
 from restoredrill.dashboard.client import ApiClient, ApiError
+from restoredrill.results import PHASES
 
 st.set_page_config(page_title="restoredrill: run details", layout="wide")
 
@@ -39,8 +40,8 @@ st.markdown(
 )
 
 # Tiden pr. fase, som i bevis-rapporten: hvor lang tid tog det at hente, tjekke og rydde op?
-phases = st.columns(3)
-for column, phase in zip(phases, ["fetch", "check", "cleanup"], strict=True):
+columns = st.columns(len(PHASES))
+for column, phase in zip(columns, PHASES, strict=True):
     seconds = sum(step["seconds"] for step in run["steps"] if step["phase"] == phase)
     column.metric(phase, f"{seconds:.1f} s")
 

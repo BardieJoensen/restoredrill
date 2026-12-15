@@ -22,7 +22,7 @@ from restoredrill import notify
 from restoredrill.config import ConfigError, load_drill
 from restoredrill.demo import BREAKS, build_demo
 from restoredrill.report import build_report
-from restoredrill.results import RunResult
+from restoredrill.results import STALE_AFTER_DAYS, RunResult
 from restoredrill.runner import STOP_SIGNALS, Interrupted, SandboxError, run_drill
 from restoredrill.sources import SourceSetupError
 from restoredrill.stack import StackError
@@ -106,8 +106,8 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument(
         "--max-age-days",
         type=positive_int,
-        default=7,
-        help="a drill must have passed within this many days (default: 7)",
+        default=STALE_AFTER_DAYS,
+        help=f"a drill must have passed within this many days (default: {STALE_AFTER_DAYS})",
     )
     return parser
 
