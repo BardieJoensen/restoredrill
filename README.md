@@ -261,6 +261,11 @@ disk bliver opdaget, før noget kopieres (exit 3), og `rclone copy` kopierer fra
 sandkassen. En remote, der ikke findes, eller en sti, der mangler, giver et fejlet trin med
 rclones egen grund. Kræver, at rclone er installeret.
 
+Peger remoten på en mappe på maskinen (typen `local`, også gennem en `alias`), nægter
+øvelsen at lave sandkassen inde i den, ligesom for en lokal mappe. En `crypt`- eller
+`union`-remote skjuler, hvilken mappe den bruger, så dér skal du selv vælge en arbejdsmappe
+uden for backup'en (`--workdir`).
+
 ## En hel tjeneste: `[stack]`
 
 Filer, der findes, beviser ikke, at tjenesten kan starte på dem. Med en `[stack]` starter
