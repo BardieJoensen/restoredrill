@@ -51,7 +51,7 @@ select = ["E", "F", "I", "UP", "B", "ARG", "ERA"]
 "tests/**" = ["ARG"]
 
 [tool.pyright]
-include = ["src", "tests", "scripts"]
+include = ["src", "tests"]
 typeCheckingMode = "strict"
 
 [tool.pytest.ini_options]

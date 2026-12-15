@@ -93,10 +93,10 @@ def create_app(db_path: Path, api_key: str) -> Flask:
     @app.get("/api/runs/<int:run_id>")
     def get_run(run_id: int) -> tuple[dict[str, str], int] | dict[str, Any]:
         """Én kørsel med alle dens trin."""
-        store = _open(db_path)
-        stored = None
         # Et id, der er større, end SQLite kan gemme, kan ikke findes, og sqlite3 ville fejle.
-        if store is not None and run_id <= LARGEST_ID:
+        store = _open(db_path) if run_id <= LARGEST_ID else None
+        stored = None
+        if store is not None:
             try:
                 stored = store.run(run_id)
             finally:

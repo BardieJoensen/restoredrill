@@ -10,7 +10,8 @@ import tomllib
 from pathlib import Path, PurePosixPath
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 class ConfigError(Exception):
@@ -143,6 +144,19 @@ class NotifyConfig(StrictModel):
     on: Literal["failure", "always"] = "failure"  # "always": også en besked, når den består
     # Navnet på miljøvariablen med et adgangstoken, hvis emnet er beskyttet. Ikke selve tokenet.
     token_env: str | None = Field(default=None, pattern="^[A-Za-z_][A-Za-z0-9_]*$")
+
+    @field_validator("url")
+    @classmethod
+    def _httpx_can_read(cls, url: str) -> str:
+        """Mønsteret tjekker formen; httpx, der skal sende alarmen, tjekker resten, fx porten.
+
+        Ellers ville en adresse som http://host:abc/emne først give en fejl efter øvelsen.
+        """
+        try:
+            httpx.URL(url)
+        except httpx.InvalidURL as error:
+            raise ValueError(f"not a valid address: {error}") from error
+        return url
 
 
 # Et check er én af slagsene. discriminator="kind" får Pydantic til at vælge model ud fra

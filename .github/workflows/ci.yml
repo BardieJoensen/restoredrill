@@ -12,6 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.12.8"  # samme uv som i Dockerfile
       - name: Installér restic og rclone
         run: sudo apt-get update && sudo apt-get install -y restic rclone
       - name: Kør porten

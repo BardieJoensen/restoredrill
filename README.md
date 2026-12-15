@@ -359,6 +359,11 @@ container har skrevet som root i sandkassen, bliver også fjernet (med `chown` f
 stakkens egne images). Kan noget ikke fjernes, fejler øvelsen på oprydningstrinnet i stedet
 for at lade det ligge i stilhed.
 
+En tjeneste, der kun bygges (`build` uden `image`), får sit image slettet sammen med stakken.
+Har den skrevet som root i sandkassen, er der så intet image at køre `chown` med, og øvelsen
+fejler på oprydningstrinnet. Giv tjenesten et navn med `image: …` ved siden af `build`: så
+sletter øvelsen ikke imaget, og oprydningen kan bruge det.
+
 Reglerne fanger det, en Compose-fil kopieret fra driften typisk indeholder. De er ikke et
 værn mod en fil, der er skrevet for at bryde ud: `devices`, `pid: host` og lignende bliver
 ikke undersøgt, og et image, der bygges (`build`), har netværk, mens det bygges. Filer fra

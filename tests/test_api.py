@@ -2,6 +2,7 @@
 
 import json
 import re
+import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -75,7 +76,8 @@ def test_runs_can_be_filtered_by_drill_and_limited(client: FlaskClient) -> None:
     assert [run["id"] for run in runs] == [3]
 
 
-@pytest.mark.parametrize("limit", ["0", "abc", "100000", "²", "-1"])
+# "²" og "٣" (arabisk 3): isdigit godtager "²" og isdecimal "٣"; kun 0-9 er et tal her.
+@pytest.mark.parametrize("limit", ["0", "abc", "100000", "²", "٣", "-1"])
 def test_a_bad_limit_is_a_json_400(client: FlaskClient, limit: str) -> None:
     response = client.get(f"/api/runs?limit={limit}", headers=HEADERS)
 
@@ -215,6 +217,14 @@ def swagger_paths() -> set[tuple[str, str]]:
 
 def test_every_route_is_in_swagger_json_and_the_reverse(db: Path) -> None:
     assert flask_paths(create_app(db, KEY)) == swagger_paths()
+
+
+def test_swagger_json_has_the_version_from_pyproject() -> None:
+    # Versionen skrives i hånden begge steder; testen fanger det, hvis den ene bliver glemt.
+    pyproject = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
+    swagger = json.loads(SWAGGER_FILE.read_text())
+
+    assert swagger["info"]["version"] == pyproject["project"]["version"]
 
 
 def test_the_api_refuses_to_start_without_its_key(monkeypatch: pytest.MonkeyPatch) -> None:

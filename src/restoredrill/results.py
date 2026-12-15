@@ -15,7 +15,7 @@ STALE_AFTER_DAYS = 7  # en drill, der ikke har bestået i så mange dage, er for
 
 @dataclass
 class StepResult:
-    """Ét trin i en øvelse: en kilde, der blev hentet, eller et check, der blev kørt."""
+    """Ét trin i en øvelse: en kilde, et check, stakkens start eller en del af oprydningen."""
 
     phase: str  # en af PHASES
     name: str  # navnet fra drill-filen

@@ -3,7 +3,7 @@
 #
 #   scripts/gate.sh            alle tre tiers, også en ren klon, wheel'et og Docker-imaget (det, CI kører)
 #   scripts/gate.sh --tier 1   kun de hurtige trin (det, pre-commit kører)
-#   scripts/gate.sh --tier 2   tier 1 og integrationstestene (det, selvtesten kører)
+#   scripts/gate.sh --tier 2   tier 1 og integrationstestene
 #
 # Mangler et program, stopper porten med en fejl. Den springer aldrig et trin over,
 # for et trin, der er sprunget over, ligner et bestået trin i en grøn kørsel.

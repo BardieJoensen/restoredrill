@@ -39,7 +39,7 @@ def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -
             timeout=timeout,  # når tiden er gået, slår subprocess selv programmet ihjel
             capture_output=True,
             text=True,
-            errors="replace",  # bytes, der ikke er gyldig tekst, bliver til "?" og ikke en fejl
+            errors="replace",  # bytes, der ikke er gyldig tekst, bliver til "�" og ikke en fejl
             stdin=subprocess.DEVNULL,  # programmet må ikke sidde og vente på tastaturet
             # Egen session: Ctrl+C i terminalen rammer så kun os og ikke også programmet,
             # og det er os, der bestemmer, hvad der skal ryddes op, og hvornår.
