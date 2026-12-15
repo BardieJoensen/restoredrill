@@ -9,9 +9,25 @@ op efter sig og gemmer resultatet som bevis.
 
 Eksamensprojekt i Python-valgfaget, efteråret 2026.
 
+## Hvorfor
+
+Mange tager backup, men få øver gendannelsen. Først når tjenesten kører igen på det
+gendannede data, ved man, at backup'en duer: en database kan være kopieret midt i en
+skrivning, en mappe kan mangle i backup-sættet, og ingen ved, hvor lang tid gendannelsen
+tager, før den en dag er nødvendig. `restoredrill` gør øvelsen til én kommando, der kan køre
+fra cron, og gemmer hver kørsel som bevis.
+
+Hvad findes i forvejen? Backup-værktøjerne kan selv tjekke deres backup:
+`restic check --read-data` læser alle data i repository'et og tjekker, at de er hele, og
+duplicitys `verify` sammenligner backup'en med filerne på maskinen. Begge svarer på, om
+backup'en kan læses. Ingen af dem starter tjenesten på det gendannede data, tjekker at den
+svarer, eller gemmer en historik over øvelserne. Det er det, `restoredrill` lægger oveni:
+checks af både data og den kørende tjeneste, data fra en mappe eller restic, og en historik
+med rapport, API og dashboard.
+
 ## Status
 
-Projektet bygges i små skiver, og hver skive er én pull request. Det her virker nu:
+Det her virker:
 
 | Del | Virker |
 |---|---|

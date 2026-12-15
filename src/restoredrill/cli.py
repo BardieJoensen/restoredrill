@@ -94,7 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     report = commands.add_parser(
         "report", parents=[db_option], help="print the evidence report for one run (Markdown)"
     )
-    report.add_argument("run_id", type=int, help="the run's number, as `history` shows it")
+    report.add_argument("run_id", type=positive_int, help="the run's number, as `history` shows it")
     report.add_argument("--output", type=Path, default=None, help="write it to this file instead")
 
     status = commands.add_parser(
@@ -112,14 +112,19 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# Nok til alt, vi tæller. Et større tal er en tastefejl, og SQLite og timedelta kan ikke
+# regne med vilkårligt store tal: de gav en OverflowError.
+LARGEST_NUMBER = 1_000_000
+
+
 def positive_int(text: str) -> int:
-    """Læs et helt tal større end 0 fra kommandolinjen. argparse viser fejlen som en usage-fejl."""
+    """Læs et helt tal fra 1 til LARGEST_NUMBER. argparse viser fejlen som en usage-fejl."""
     try:
         number = int(text)
     except ValueError:
         raise argparse.ArgumentTypeError(f"'{text}' is not a whole number") from None
-    if number < 1:
-        raise argparse.ArgumentTypeError(f"must be at least 1, got {number}")
+    if not 1 <= number <= LARGEST_NUMBER:
+        raise argparse.ArgumentTypeError(f"must be from 1 to {LARGEST_NUMBER}, got {number}")
     return number
 
 
