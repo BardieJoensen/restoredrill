@@ -159,7 +159,33 @@ class Stack:
         finished = self._compose(arguments, self.timeout + SLACK)
         if finished.exit_code != 0:
             raise StackError(f"the stack did not become ready: {_last_line(finished.stderr)}")
+        # Compose kan melde exit 0, når --wait-timeout løber ud (set i CI). Derfor spørger vi
+        # bagefter selv, om hver container kører og, hvis den har et healthcheck, er sund.
+        not_ready = self._not_ready()
+        if not_ready:
+            raise StackError(f"the stack did not become ready: {', '.join(not_ready)}")
         return "all services are running"
+
+    def _not_ready(self) -> list[str]:
+        """Tjenesterne, hvis container ikke kører eller ikke er sund endnu, med deres tilstand."""
+        listed = self._compose(["ps", "--all", "--format", "json"], QUICK)
+        if listed.exit_code != 0:
+            return [f"docker compose ps failed: {_last_line(listed.stderr)}"]
+        text = listed.stdout.strip()
+        # Nyere Compose skriver én JSON-linje pr. container, ældre én JSON-liste.
+        if text.startswith("["):
+            containers = json.loads(text)
+        else:
+            containers = [json.loads(line) for line in text.splitlines() if line.strip()]
+        if not containers:
+            return ["no containers"]
+        problems: list[str] = []
+        for container in containers:
+            if container["State"] != "running":
+                problems.append(f"{container['Service']} ({container['State']})")
+            elif container["Health"] not in ("", "healthy"):  # "" betyder: intet healthcheck
+                problems.append(f"{container['Service']} (health: {container['Health']})")
+        return problems
 
     def address(self, service: str) -> str:
         """Find IP-adressen på tjenestens container på stakkens interne netværk."""

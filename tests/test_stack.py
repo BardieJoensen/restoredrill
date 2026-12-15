@@ -4,6 +4,7 @@ Reglerne får det samme indhold, som `docker compose config --format json` giver
 At formen passer med den rigtige Docker, viser test_stack_integration.py.
 """
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -252,3 +253,59 @@ def test_the_project_name_gives_valid_image_names(
     image = f"{stack.project}-web"
     # Docker: små bogstaver og tal, adskilt af ".", "_", "__" eller en eller flere "-".
     assert re.fullmatch(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*", image), image
+
+
+def stack_after_up(monkeypatch: pytest.MonkeyPatch, folder: Path, listing: str) -> Stack:
+    """En stak, hvor `up --wait` melder exit 0, og `ps` bagefter viser `listing`."""
+
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        if "ps" in command:
+            return proc.Finished(exit_code=0, stdout=listing, stderr="")
+        return proc.Finished(exit_code=0, stdout="", stderr="")
+
+    monkeypatch.setattr(proc, "run", run)
+    return Stack(StackConfig(compose_file=folder / "compose.yml"), folder)
+
+
+def container(service: str, state: str, health: str) -> str:
+    """Én linje, som `docker compose ps --format json` skriver den (kun de felter, vi bruger)."""
+    return json.dumps({"Service": service, "State": state, "Health": health})
+
+
+@pytest.mark.parametrize(
+    "listing",
+    [
+        container("web", "running", "healthy"),
+        container("web", "running", ""),  # ingen healthcheck: kører er nok
+        container("web", "running", "healthy") + "\n" + container("db", "running", ""),
+        # Ældre Compose skriver én JSON-liste i stedet for én linje pr. container.
+        "[" + container("web", "running", "healthy") + "]",
+    ],
+    ids=["healthy", "no healthcheck", "two services", "older compose"],
+)
+def test_up_passes_when_every_container_runs_and_is_healthy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, listing: str
+) -> None:
+    assert stack_after_up(monkeypatch, tmp_path, listing).up() == "all services are running"
+
+
+@pytest.mark.parametrize(
+    ("listing", "named"),
+    [
+        (container("web", "running", "starting"), "web (health: starting)"),
+        (container("web", "running", "unhealthy"), "web (health: unhealthy)"),
+        (container("web", "exited", ""), "web (exited)"),
+        (container("web", "running", "healthy") + "\n" + container("db", "restarting", ""), "db"),
+        ("", "no containers"),
+    ],
+    ids=["starting", "unhealthy", "exited", "one of two", "nothing"],
+)
+def test_up_fails_when_compose_says_ready_but_a_container_is_not(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, listing: str, named: str
+) -> None:
+    # Compose kan melde exit 0, når --wait-timeout løber ud (set i CI): tro ikke kun på den.
+    with pytest.raises(StackError) as error:
+        stack_after_up(monkeypatch, tmp_path, listing).up()
+
+    assert "did not become ready" in str(error.value)
+    assert named in str(error.value)
