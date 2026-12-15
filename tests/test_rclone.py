@@ -9,7 +9,7 @@ from test_restic import almost_full_disk, no_program
 
 from restoredrill import proc, sources
 from restoredrill.config import RcloneSourceConfig, SourceConfig
-from restoredrill.sources import RcloneSource, SourceError, SourceSetupError
+from restoredrill.sources import RcloneSource, SourceError, SourceSetupError, rclone_folder
 
 REMOTE = "nas:backups/nextcloud"
 
@@ -22,6 +22,7 @@ class FakeRclone:
         self.commands: list[list[str]] = []
         self.copy_exit = 0
         self.copy_error = ""
+        self.copy_files = True  # False: remoten er tom, og rclone kopierer ingenting
 
     def run(
         self, command: list[str], timeout: float, env: dict[str, str] | None = None
@@ -32,7 +33,8 @@ class FakeRclone:
         target = Path(command[-1])
         # Kun en kopi ind i sandkassen lægger filer: står argumenterne byttet om, er det sidste
         # remoten, og så skal testen fejle på kommandoen, ikke på den falske kopi.
-        if command[1] == "copy" and self.copy_exit == 0 and target.parent.is_dir():
+        copies = command[1] == "copy" and self.copy_exit == 0 and self.copy_files
+        if copies and target.parent.is_dir():
             target.mkdir()  # rclone laver selv målmappen
             (target / "a.txt").write_text("a")
             (target / "sub").mkdir()
@@ -162,3 +164,48 @@ def test_the_size_answer_is_read_as_json(tmp_path: Path, monkeypatch: pytest.Mon
     make_source(tmp_path, monkeypatch, fake).fetch(tmp_path / "sandbox" / "data")
 
     assert fake.commands[0][2] == "--json"
+
+
+def test_an_empty_remote_fails_the_fetch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeRclone(size='{"count": 0, "bytes": 0, "sizeless": 0}')
+    fake.copy_files = False
+
+    with pytest.raises(SourceError) as error:
+        make_source(tmp_path, monkeypatch, fake).fetch(tmp_path / "sandbox" / "data")
+
+    assert f"no files at {REMOTE}" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "stdout", "folder"),
+    [
+        (
+            0,
+            json.dumps({"Root": "/srv/backup", "String": "Local file system at /srv/backup"}),
+            "/srv/backup",
+        ),
+        (0, json.dumps({"Root": "backups", "String": "sftp://nas:22/backups"}), None),
+        (1, "", None),  # remoten svarer ikke: vi ved det ikke
+        (0, "not json", None),
+    ],
+    ids=["local", "sftp", "error", "not json"],
+)
+def test_rclone_folder_is_the_local_folder_or_none(
+    monkeypatch: pytest.MonkeyPatch, exit_code: int, stdout: str, folder: str | None
+) -> None:
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        assert command[1:3] == ["backend", "features"]
+        return proc.Finished(exit_code=exit_code, stdout=stdout, stderr="")
+
+    monkeypatch.setattr(proc, "run", run)
+
+    assert rclone_folder(REMOTE) == (Path(folder) if folder is not None else None)
+
+
+def test_rclone_folder_is_none_when_rclone_cannot_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        raise proc.ProcError("rclone did not finish within 60 s")
+
+    monkeypatch.setattr(proc, "run", run)
+
+    assert rclone_folder(REMOTE) is None

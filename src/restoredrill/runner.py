@@ -29,7 +29,7 @@ from restoredrill.config import (
     restic_folder,
 )
 from restoredrill.results import RunResult, StepResult
-from restoredrill.sources import Source, SourceError, make_source
+from restoredrill.sources import Source, SourceError, make_source, rclone_folder
 from restoredrill.stack import Stack, StackError, check_engine
 
 # Signalerne, der beder programmet stoppe: Ctrl+C, `kill`/systemd, og en terminal eller
@@ -222,17 +222,18 @@ def _make_sandbox(config: DrillConfig, workdir: Path | None) -> Path:
 def _backup_folders(config: DrillConfig) -> list[tuple[str, Path]]:
     """Kildernes navne og de mapper på maskinen, deres backup ligger i.
 
-    Et restic-repository på en anden maskine (fx sftp:…) har ingen mappe her og er ikke med.
-    Det har en rclone-remote heller ikke: dens mappe kender kun rclone.conf.
+    Et restic-repository eller en rclone-remote på en anden maskine (fx sftp:…) har ingen
+    mappe her og er ikke med. Hvor en rclone-remote peger hen, ved kun rclone (se rclone_folder).
     """
     folders: list[tuple[str, Path]] = []
     for source in config.sources:
         if isinstance(source, LocalSourceConfig):
             folders.append((source.name, source.path))
             continue
-        if not isinstance(source, ResticSourceConfig):
-            continue
-        folder = restic_folder(source.repository)  # load_drill() har gjort stien absolut
+        if isinstance(source, ResticSourceConfig):
+            folder = restic_folder(source.repository)  # load_drill() har gjort stien absolut
+        else:
+            folder = rclone_folder(source.remote)
         if folder is not None:
             folders.append((source.name, folder))
     return folders

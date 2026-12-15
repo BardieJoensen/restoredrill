@@ -24,6 +24,7 @@ from restoredrill.config import (
 # Tidsgrænser i sekunder for restic og rclone.
 LOOKUP = 300  # at slå en snapshot op. Et fjernt repository kan være langsomt.
 RESTORE = 6 * 60 * 60  # at måle og gendanne: store backups tager timer, men aldrig for evigt
+FOLDER_LOOKUP = 60  # at spørge rclone, hvor en remote peger hen (se rclone_folder)
 
 # restics egne exit-koder (se `restic --help`), dem vi kan give en bedre besked for.
 RESTIC_NO_REPOSITORY = 10
@@ -252,6 +253,10 @@ class RcloneSource(Source):
             )
         self._rclone(["copy", self.remote, str(target)], RESTORE)
         file_count = sum(1 for path in target.rglob("*") if path.is_file())
+        if file_count == 0:
+            # rclone kopierer en tom mappe uden fejl og laver ikke engang målet. En backup uden
+            # filer er ikke en backup, og checkene bagefter ville fejle med en uklar grund.
+            raise SourceError(f"no files at {self.remote}")
         return f"copied {file_count} file(s) from {self.remote}"
 
     def _size(self) -> int:
@@ -272,6 +277,23 @@ class RcloneSource(Source):
             details = _last_line(finished.stderr) or f"exit code {finished.exit_code}"
             raise SourceError(f"rclone could not read {self.remote}: {details}")
         return finished
+
+
+def rclone_folder(remote: str) -> Path | None:
+    """Mappen på maskinen, en rclone-remote peger på, eller None, hvis den ikke er en mappe her.
+
+    `rclone backend features` svarer med remotens rod og en beskrivelse, også gennem en
+    alias-remote. Er remoten på en anden maskine, spørger rclone den. Svarer den ikke inden
+    for et minut, ved vi det ikke, og så må hentningen selv melde fejlen.
+    """
+    try:
+        finished = proc.run(["rclone", "backend", "features", remote], FOLDER_LOOKUP)
+        answer: Any = json.loads(finished.stdout) if finished.exit_code == 0 else {}
+        if not str(answer["String"]).startswith("Local file system at "):
+            return None
+        return Path(answer["Root"])
+    except (proc.ProcError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _parse_json(text: str) -> Any:
