@@ -16,6 +16,7 @@ from restoredrill.dashboard.client import ApiClient, ApiError
 from restoredrill.results import STALE_AFTER_DAYS  # samme grænse som `restoredrill status`
 
 ALL = "All drills"
+FAILING, STALE, OK = "❌ failing", "⚠️ stale", "✅ ok"  # statusserne i tabellen og tællingen
 
 st.set_page_config(page_title="restoredrill", layout="wide")
 st.title("restoredrill")
@@ -44,19 +45,19 @@ def days_since(timestamp: str | None) -> int | None:
 def status_of(drill: dict[str, Any]) -> str:
     """Kort status til tabellen: fejlede sidst, for gammel eller i orden."""
     if not drill["last_run"]["passed"]:
-        return "❌ failing"
+        return FAILING
     # Samme regel som `restoredrill status`: mere end 7 dage, også 7 dage og 12 timer.
     last_passed = datetime.fromisoformat(drill["last_passed_at"])
     if datetime.now(UTC) - last_passed > timedelta(days=STALE_AFTER_DAYS):
-        return "⚠️ stale"
-    return "✅ ok"
+        return STALE
+    return OK
 
 
 statuses = [status_of(drill) for drill in drills]
 total, failing, stale = st.columns(3)
 total.metric("Drills", len(drills))
-failing.metric("Failing", statuses.count("❌ failing"))
-stale.metric(f"Not passed in {STALE_AFTER_DAYS} days", statuses.count("⚠️ stale"))
+failing.metric("Failing", statuses.count(FAILING))
+stale.metric(f"Not passed in {STALE_AFTER_DAYS} days", statuses.count(STALE))
 
 st.subheader("Every drill")
 # Streamlits typer for dataframe nævner pandas-typer, pyright ikke kan se helt ind i.

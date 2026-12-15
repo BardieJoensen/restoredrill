@@ -2,6 +2,7 @@
 
 Hver slags kilde er en underklasse af Source med sin egen fetch(). Resten af
 programmet kalder kun check_ready() og fetch() og behøver ikke vide, hvilken slags kilde det er.
+Undtagelsen er rclone_folder(), som runner.py bruger til at holde sandkassen ude af backup'en.
 """
 
 import json
@@ -175,7 +176,7 @@ class ResticSource(Source):
         found = _parse_json(finished.stdout)
         if not found:
             # restic skriver en tom liste og exit-kode 0, når intet passer, og grunden på stderr.
-            reason = proc.last_line(finished.stderr)
+            reason = _hide(proc.last_line(finished.stderr), os.environ.get(self.password_env, ""))
             raise SourceError(f"no snapshot '{self.snapshot}' in {self.repository}: {reason}")
         try:
             newest = found[-1]

@@ -173,8 +173,10 @@ def run_command(drill_file: Path, db_path: Path | None, workdir: Path | None) ->
 
     try:
         store = Store(db_path or default_db_path())
-        run_id = store.save_run(result)
-        store.close()
+        try:
+            run_id = store.save_run(result)
+        finally:
+            store.close()
     except (sqlite3.Error, OSError) as error:
         print_error(f"could not store the run in the history: {error}")
         return EXIT_ENVIRONMENT
@@ -200,7 +202,7 @@ def demo_command(break_part: str | None, db_path: Path | None, workdir: Path | N
             demo_db = db_path or default_db_path().with_name("demo-history.db")
             return run_command(drill_file, demo_db, workdir)
     except OSError as error:  # fx en fuld disk eller en temp-mappe, der ikke kan skrives i
-        print_error(f"cannot build the demo backup: {error}")
+        print_error(f"the demo could not run: {error}")
         return EXIT_ENVIRONMENT
 
 
