@@ -161,6 +161,14 @@ DEFECTS = [
         expect="test_demo_with_the_database_removed_fails_and_names_it",
     ),
     Defect(
+        name="endpoint missing from swagger.json",
+        file="src/restoredrill/swagger.json",
+        old='"/api/drills": {',
+        new='"/api/removed-by-the-selftest": {',
+        tier="1",
+        expect="test_every_route_is_in_swagger_json_and_the_reverse",
+    ),
+    Defect(
         name="stack not torn down after the drill",
         file="src/restoredrill/runner.py",
         old="if stack is not None and stack.started:",
