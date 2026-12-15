@@ -24,7 +24,8 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Historik i SQLite | ja (gemmes; visning kommer) |
 | Kilde: restic-repository (skrivebeskyttet, `--no-lock`) | ja |
 | Kilde: rclone | på vej |
-| Checks af hashes og SQLite-databaser | på vej |
+| Check: en fils SHA-256; en SQLite-database er hel og har rækker nok | ja |
+| Indbygget demo, også med en ødelagt backup | ja (kræver Docker) |
 | Rapport, alarm, API og dashboard | på vej |
 
 ## Prøv det
@@ -34,6 +35,8 @@ Kræver [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone https://github.com/BardieJoensen/restoredrill
 cd restoredrill
+uv run restoredrill demo                    # en hel øvelse på en lille note-app (kræver Docker)
+uv run restoredrill demo --break database   # det samme med en backup, der mangler databasen
 uv run restoredrill run examples/minimal/drill.toml   # kun filer
 uv run restoredrill run examples/stack/drill.toml     # en hel tjeneste (kræver Docker)
 ```
@@ -59,6 +62,36 @@ kind = "files"
 source = "data"
 paths = ["notes.txt", "config/settings.ini"]
 ```
+
+Demoen bygger en lille backup af en note-app (en side, en fil og en SQLite-database) i en
+midlertidig mappe og kører alle slags checks på den. `--break database` fjerner databasen,
+og `--break file` ændrer en fil, hvis SHA-256 bliver tjekket. Begge giver exit 1, og tabellen
+siger hvorfor. Demoens kørsler gemmes i `demo-history.db` ved siden af den rigtige historik
+(eller i `--db`), så de aldrig blandes med de rigtige drills.
+
+## Checks af data
+
+```toml
+[[checks]]
+name = "unchanged upload"
+kind = "hash"
+source = "data"
+files = { "uploads/welcome.txt" = "fc2813db…" }   # det, `sha256sum` skriver
+
+[[checks]]
+name = "database"
+kind = "sqlite"
+source = "data"
+path = "app.sqlite"
+min_rows = { notes = 20, users = 1 }   # tabel = mindste antal rækker
+```
+
+`hash` beviser, at backup'en gav de samme bytes tilbage, ikke bare en fil med det rigtige
+navn. Brug en fil, der aldrig ændrer sig i driften. `sqlite` tjekker en kopi af databasen
+(med dens `-wal`-fil, hvis den har en), så det gendannede data ikke ændres. Den kører SQLites
+eget `PRAGMA integrity_check`, kræver mindst én tabel og tæller rækkerne i de nævnte tabeller. Andre
+databaser (PostgreSQL, MySQL) tjekkes med et `exec`-check inde i stakken, med databasens
+eget værktøj.
 
 ## Kilde: et restic-repository
 
@@ -167,7 +200,8 @@ containers adresse fra værten, så dér stopper øvelsen med exit 3 og en beske
 | `src/restoredrill/config.py` | Læser og validerer drill-filen (tomllib og Pydantic) |
 | `src/restoredrill/runner.py` | Kører øvelsen trin for trin og fjerner altid stakken og sandkassen |
 | `src/restoredrill/sources.py` | Hvor backup'en hentes fra: en lokal mappe eller et restic-repository |
-| `src/restoredrill/checks.py` | Spørgsmålene til det gendannede data og til den kørende tjeneste |
+| `src/restoredrill/checks.py` | Spørgsmålene til det gendannede data (filer, hash, SQLite) og til den kørende tjeneste (HTTP, kommando) |
+| `src/restoredrill/demo.py`, `demo_files/` | Den indbyggede demo: backup'en, drill-filen og Compose-filen |
 | `src/restoredrill/stack.py` | Docker Compose: sikkerhedsreglerne, start, adresse, kommando og nedrivning |
 | `src/restoredrill/proc.py` | Det ene sted, der kører andre programmer, altid med en tidsgrænse |
 | `src/restoredrill/results.py` | Resultatet af et trin og af en hel kørsel (dataclasses) |

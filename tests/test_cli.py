@@ -161,6 +161,27 @@ BAD_DRILL_FILES = {
         'repository = "rest:https://drill:secret@backup.example/"\n'
         '[[checks]]\nname = "c"\nkind = "files"\nsource = "data"\npaths = ["a"]\n'
     ),
+    "hash that is not a SHA-256": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "hash"\nsource = "data"\nfiles = { "a" = "abc" }\n'
+    ),
+    "sqlite database outside the source": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "sqlite"\nsource = "data"\npath = "../x.db"\n'
+    ),
+    "nul character in a check path": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "sqlite"\nsource = "data"\npath = "a\\u0000b.db"\n'
+    ),
+    "negative row minimum": (
+        'name = "demo"\n'
+        '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'
+        '[[checks]]\nname = "c"\nkind = "sqlite"\nsource = "data"\npath = "x.db"\n'
+        "min_rows = { notes = -1 }\n"
+    ),
     "exec check without a command": (
         'name = "demo"\n'
         '[[sources]]\nname = "data"\nkind = "local"\npath = "backup"\n'

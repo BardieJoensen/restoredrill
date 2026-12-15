@@ -9,6 +9,7 @@ skrives), 130 = øvelsen blev afbrudt med Ctrl+C, SIGTERM eller SIGHUP.
 import argparse
 import signal
 import sqlite3
+import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from restoredrill.config import ConfigError, load_drill
+from restoredrill.demo import BREAKS, build_demo
 from restoredrill.results import RunResult
 from restoredrill.runner import STOP_SIGNALS, Interrupted, SandboxError, run_drill
 from restoredrill.sources import SourceSetupError
@@ -41,19 +43,39 @@ def build_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
-    run = commands.add_parser("run", help="run the drill described in a drill file")
-    run.add_argument("drill_file", type=Path, help="path to the drill file (TOML)")
-    run.add_argument(
+    # Argumenter, som både `run` og `demo` har. add_help=False, fordi hver kommando selv har -h.
+    drill_options = argparse.ArgumentParser(add_help=False)
+    drill_options.add_argument(
         "--db",
         type=Path,
         default=None,
         help="history database (default: $RESTOREDRILL_DB, else under ~/.local/share/restoredrill)",
     )
-    run.add_argument(
+    drill_options.add_argument(
         "--workdir",
         type=Path,
         default=None,
         help="existing folder outside the backups to create the sandbox in (default: system temp)",
+    )
+
+    run = commands.add_parser(
+        "run", parents=[drill_options], help="run the drill described in a drill file"
+    )
+    run.add_argument("drill_file", type=Path, help="path to the drill file (TOML)")
+
+    demo = commands.add_parser(
+        "demo",
+        parents=[drill_options],
+        help="run a built-in drill on a small synthetic backup (needs Docker); "
+        "stored in demo-history.db next to the history unless --db is given",
+    )
+    demo.add_argument(
+        "--break",
+        dest="break_part",  # `break` er et ord i Python og kan ikke være et attributnavn
+        choices=list(BREAKS),
+        default=None,
+        help="damage the backup first: "
+        + "; ".join(f"{name} = {text}" for name, text in BREAKS.items()),
     )
     return parser
 
@@ -68,7 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     for number in STOP_SIGNALS:
         signal.signal(number, signal.default_int_handler)
     try:
-        # Der findes kun kommandoen "run" indtil videre, og argparse afviser alt andet.
+        if args.command == "demo":
+            return demo_command(args.break_part, args.db, args.workdir)
         return run_command(args.drill_file, args.db, args.workdir)
     except KeyboardInterrupt:
         # Afbrudt uden for selve øvelsen, fx mens resultatet blev gemt. Intet at rydde op.
@@ -106,6 +129,20 @@ def run_command(drill_file: Path, db_path: Path | None, workdir: Path | None) ->
     output.print(f"Stored as run {run_id}.")
 
     return EXIT_PASSED if result.passed else EXIT_FAILED
+
+
+def demo_command(break_part: str | None, db_path: Path | None, workdir: Path | None) -> int:
+    """Byg demoens backup i en midlertidig mappe, og kør den som en almindelig øvelse."""
+    try:
+        # Mappen og alt i den slettes igen, når `with`-blokken slutter, også efter en fejl.
+        with tempfile.TemporaryDirectory(prefix="restoredrill-demo-") as folder:
+            drill_file = build_demo(Path(folder), break_part)
+            # Demoen har sin egen historik, så den aldrig står i `status` for de rigtige drills.
+            demo_db = db_path or default_db_path().with_name("demo-history.db")
+            return run_command(drill_file, demo_db, workdir)
+    except OSError as error:  # fx en fuld disk eller en temp-mappe, der ikke kan skrives i
+        print_error(f"cannot build the demo backup: {error}")
+        return EXIT_ENVIRONMENT
 
 
 def print_error(message: str) -> None:

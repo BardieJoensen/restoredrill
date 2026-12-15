@@ -1,0 +1,42 @@
+# Den indbyggede demo: en lille note-app. `restoredrill demo` bygger backup'en og kører denne fil.
+name = "demo"
+
+[[sources]]
+name = "notes"
+kind = "local"
+path = "backup"
+
+[stack]
+compose_file = "compose.yml"
+timeout_seconds = 120
+
+[[checks]]
+name = "files arrived"
+kind = "files"
+source = "notes"
+paths = ["index.html", "notes.sqlite", "uploads/welcome.txt"]
+
+[[checks]]
+name = "unchanged upload"
+kind = "hash"
+source = "notes"
+files = { "uploads/welcome.txt" = "fc2813db798422412444813092cea88ed3ba5ed64ba585fe3b2d469ff954f8c0" }
+
+[[checks]]
+name = "database"
+kind = "sqlite"
+source = "notes"
+path = "notes.sqlite"
+min_rows = { notes = 20 }
+
+[[checks]]
+name = "front page"
+kind = "http"
+service = "web"
+contains = "Restored from backup"
+
+[[checks]]
+name = "service sees the database"
+kind = "exec"
+service = "web"
+command = ["test", "-s", "/www/notes.sqlite"]
