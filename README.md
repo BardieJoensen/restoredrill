@@ -28,7 +28,7 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Check: en fils SHA-256; en SQLite-database er hel og har rækker nok | ja |
 | Indbygget demo, også med en ødelagt backup | ja (kræver Docker) |
 | Skrivebeskyttet API (Flask) med nøgle og `swagger.json` | ja |
-| Dashboard | på vej |
+| Dashboard (Streamlit), der læser API'et | ja |
 
 ## Prøv det
 
@@ -127,6 +127,22 @@ Uden den rigtige `X-API-Key` svarer `/api` med 401. API'et starter ikke uden
 `RESTOREDRILL_API_KEY`, og det kan kun læse: øvelser startes på maskinen, ikke over HTTP.
 Alle fejl er JSON (`{"error": "..."}`). En test sammenligner `swagger.json` med appens routes,
 så dokumentationen ikke kan glide fra koden.
+
+## Dashboard
+
+Streamlit-sider, der viser hver drill på én side: status (bestod sidst, fejlede, eller har
+ikke bestået i 7 dage), hvornår den sidst bestod, og hvor lang tid gendannelsen tog. Vælg en
+drill og en kørsel, og se dens trin på siden "run details". Dashboardet læser kun API'et, så
+API'et skal køre (se ovenfor).
+
+```bash
+export RESTOREDRILL_API_URL=http://127.0.0.1:5000
+export RESTOREDRILL_API_KEY='samme nøgle som API'et'
+uv run streamlit run src/restoredrill/dashboard/app.py
+```
+
+Er API'et nede, svarer det ikke i tide, eller afviser det nøglen, viser siden en besked om
+det i stedet for at fejle.
 
 ## Checks af data
 
@@ -268,6 +284,7 @@ containers adresse fra værten, så dér stopper øvelsen med exit 3 og en beske
 | `src/restoredrill/report.py` | Bevis-rapporten for én kørsel i Markdown |
 | `src/restoredrill/notify.py` | Alarmen til ntfy (httpx) |
 | `src/restoredrill/api.py`, `swagger.json` | Det skrivebeskyttede API (Flask) og dets beskrivelse |
+| `src/restoredrill/dashboard/` | Dashboardet: `client.py` taler med API'et (httpx), `app.py` og `pages/` er siderne |
 
 ## Udvikling
 
