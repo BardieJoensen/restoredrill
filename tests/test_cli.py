@@ -3,12 +3,15 @@
 import sqlite3
 from pathlib import Path
 
+import httpx
 import pytest
 from conftest import BACKUP_FILES, write_drill, write_stack_drill
 from test_restic import almost_full_disk, make_setup, no_program, restic_installed
 
-from restoredrill import proc, sources
+from restoredrill import notify, proc, sources
 from restoredrill.cli import main
+from restoredrill.config import NotifyConfig
+from restoredrill.results import RunResult
 from restoredrill.sources import LocalSource
 
 
@@ -433,3 +436,52 @@ def test_workdir_inside_a_restic_repository_is_refused(
     assert exit_code == 2
     assert "inside the backup of source 'data'" in capsys.readouterr().err
     assert list((repository / "data").iterdir()) == []
+
+
+def test_an_alert_that_cannot_be_sent_changes_nothing_but_a_warning(
+    tmp_path: Path,
+    backup_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused")
+
+    def send_to_a_dead_server(
+        config: NotifyConfig, result: RunResult, transport: httpx.BaseTransport | None = None
+    ) -> str | None:
+        return original(config, result, httpx.MockTransport(refuse))
+
+    original = notify.send_alert
+    monkeypatch.setattr(notify, "send_alert", send_to_a_dead_server)
+    drill_file = write_drill(tmp_path, paths=["no-such-file.txt"])
+    drill_file.write_text(drill_file.read_text() + '\n[notify]\nurl = "https://ntfy.example/x"\n')
+
+    exit_code = run_cli(tmp_path, drill_file)
+
+    captured = capsys.readouterr()
+    assert exit_code == 1  # den fejlede øvelse, ikke den fejlede alarm
+    assert "could not send the alert" in captured.err
+    runs, _ = read_history(tmp_path)
+    assert runs == [("demo", 0)]
+
+
+def test_validate_accepts_a_good_drill_file_and_runs_nothing(
+    tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exit_code = main(["validate", str(write_drill(tmp_path))])
+
+    assert exit_code == 0
+    assert "is valid: 1 source(s), 1 check(s)" in capsys.readouterr().out
+
+
+def test_validate_refuses_a_bad_drill_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    drill_file = tmp_path / "drill.toml"
+    drill_file.write_text('name = "demo"\n')
+
+    exit_code = main(["validate", str(drill_file)])
+
+    assert exit_code == 2
+    assert "sources" in capsys.readouterr().err

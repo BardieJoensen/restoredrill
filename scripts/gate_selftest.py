@@ -135,6 +135,14 @@ DEFECTS = [
         expect="test_sqlite_fails_when_a_table_has_too_few_rows",
     ),
     Defect(
+        name="status calls a stale drill fresh",
+        file="src/restoredrill/cli.py",
+        old="if age > limit:",
+        new="if False:",
+        tier="1",
+        expect="test_status_is_1_when_a_drill_has_not_passed_within_its_limit",
+    ),
+    Defect(
         name="broken backup passes: the demo without its database",
         file="src/restoredrill/demo.py",
         old='(backup / "notes.sqlite").unlink()',
