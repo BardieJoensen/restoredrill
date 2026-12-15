@@ -122,6 +122,16 @@ class StackConfig(StrictModel):
     timeout_seconds: int = Field(default=120, gt=0)  # så længe må stakken være om at blive klar
 
 
+class NotifyConfig(StrictModel):
+    """Hvor en alarm sendes hen efter øvelsen: et emne på en ntfy-server."""
+
+    # Serveren og emnet, fx https://ntfy.sh/mine-drills. Ingen bruger eller adgangskode i adressen.
+    url: str = Field(pattern=r"^https?://[^/@\s]+/\S+$")
+    on: Literal["failure", "always"] = "failure"  # "always": også en besked, når den består
+    # Navnet på miljøvariablen med et adgangstoken, hvis emnet er beskyttet. Ikke selve tokenet.
+    token_env: str | None = Field(default=None, pattern="^[A-Za-z_][A-Za-z0-9_]*$")
+
+
 # Et check er én af slagsene. discriminator="kind" får Pydantic til at vælge model ud fra
 # feltet `kind`, så en fejl i et http-check ikke også bliver meldt som en fejl i de andre.
 CheckConfig = Annotated[
@@ -140,6 +150,7 @@ class DrillConfig(StrictModel):
     sources: list[SourceConfig] = Field(min_length=1)
     stack: StackConfig | None = None
     checks: list[CheckConfig] = Field(min_length=1)
+    notify: NotifyConfig | None = None
 
 
 def load_drill(drill_file: Path) -> DrillConfig:

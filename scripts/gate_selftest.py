@@ -135,6 +135,24 @@ DEFECTS = [
         expect="test_sqlite_fails_when_a_table_has_too_few_rows",
     ),
     Defect(
+        name="status calls a stale drill fresh",
+        file="src/restoredrill/cli.py",
+        old="if age > limit:",
+        # Grænsen ganges op, så `limit` stadig bruges: ellers fanger ruff den ubrugte
+        # variabel, og porten bliver rød af den forkerte grund.
+        new="if age > limit * 1000:",
+        tier="1",
+        expect="test_status_is_1_when_a_drill_has_not_passed_within_its_limit",
+    ),
+    Defect(
+        name="invalid image name for a random sandbox name",
+        file="src/restoredrill/stack.py",
+        old='self.project = sandbox.name.replace("_", "-")',
+        new="self.project = sandbox.name",
+        tier="1",
+        expect="test_the_project_name_gives_valid_image_names",
+    ),
+    Defect(
         name="broken backup passes: the demo without its database",
         file="src/restoredrill/demo.py",
         old='(backup / "notes.sqlite").unlink()',

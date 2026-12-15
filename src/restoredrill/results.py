@@ -36,3 +36,11 @@ class RunResult:
         en øvelse, der ikke har prøvet noget, har ikke bevist noget.
         """
         return len(self.steps) > 0 and all(step.passed for step in self.steps)
+
+
+@dataclass
+class StoredRun:
+    """En kørsel, som den står i historikken: dens id og resultatet."""
+
+    id: int
+    result: RunResult

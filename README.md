@@ -21,12 +21,13 @@ Projektet bygges i små skiver, og hver skive er én pull request. Det her virke
 | Hele tjenesten startet i en isoleret Docker-stak | ja (Docker Engine på Linux) |
 | Check: tjenesten svarer på HTTP; en kommando i containeren giver det forventede | ja |
 | Oprydning efter bestået, fejlet, timeout, Ctrl+C, SIGTERM og lukket terminal | ja |
-| Historik i SQLite | ja (gemmes; visning kommer) |
+| Historik i SQLite, `history`, bevis-rapport i Markdown, `status` til cron | ja |
+| Alarm til ntfy, når en øvelse fejler | ja |
 | Kilde: restic-repository (skrivebeskyttet, `--no-lock`) | ja |
 | Kilde: rclone | på vej |
 | Check: en fils SHA-256; en SQLite-database er hel og har rækker nok | ja |
 | Indbygget demo, også med en ødelagt backup | ja (kræver Docker) |
-| Rapport, alarm, API og dashboard | på vej |
+| API og dashboard | på vej |
 
 ## Prøv det
 
@@ -68,6 +69,39 @@ midlertidig mappe og kører alle slags checks på den. `--break database` fjerne
 og `--break file` ændrer en fil, hvis SHA-256 bliver tjekket. Begge giver exit 1, og tabellen
 siger hvorfor. Demoens kørsler gemmes i `demo-history.db` ved siden af den rigtige historik
 (eller i `--db`), så de aldrig blandes med de rigtige drills.
+
+## Historik, rapport og status
+
+Hver øvelse gemmes i en SQLite-fil (`--db`, ellers `$RESTOREDRILL_DB`, ellers
+`~/.local/share/restoredrill/history.db`).
+
+```bash
+restoredrill validate nextcloud.toml        # tjek en drill-fil uden at køre noget
+restoredrill history                        # de seneste kørsler
+restoredrill report 12 --output run-12.md   # bevis-rapporten for kørsel 12
+restoredrill status --max-age-days 7        # exit 1, hvis en drill fejlede sidst eller er for gammel
+```
+
+Rapporten viser, hvornår øvelsen kørte, tiden for hver fase (hent, check, oprydning) og
+hvert trin. Der er ingen indbygget planlægning; cron eller en systemd-timer kører øvelsen,
+og `status` er alarmen for "ingen har kørt den":
+
+```cron
+0 3 * * 0   restoredrill run /etc/restoredrill/nextcloud.toml
+0 8 * * *   restoredrill status --max-age-days 8 || echo "a restore drill is stale" | mail -s restoredrill root
+```
+
+En alarm til telefonen via [ntfy](https://ntfy.sh), når en øvelse fejler:
+
+```toml
+[notify]
+url = "https://ntfy.sh/mine-drills"   # serveren og emnet
+on = "failure"            # eller "always"
+token_env = "NTFY_TOKEN"  # kun hvis emnet er beskyttet: navnet på variablen, ikke tokenet
+```
+
+Kørslen er gemt, før alarmen sendes. Kan ntfy ikke nås, skrives en advarsel, og exit-koden
+er den samme.
 
 ## Checks af data
 
@@ -205,7 +239,9 @@ containers adresse fra værten, så dér stopper øvelsen med exit 3 og en beske
 | `src/restoredrill/stack.py` | Docker Compose: sikkerhedsreglerne, start, adresse, kommando og nedrivning |
 | `src/restoredrill/proc.py` | Det ene sted, der kører andre programmer, altid med en tidsgrænse |
 | `src/restoredrill/results.py` | Resultatet af et trin og af en hel kørsel (dataclasses) |
-| `src/restoredrill/store.py` | Historikken (sqlite3) |
+| `src/restoredrill/store.py` | Historikken (sqlite3): gemme og læse kørsler |
+| `src/restoredrill/report.py` | Bevis-rapporten for én kørsel i Markdown |
+| `src/restoredrill/notify.py` | Alarmen til ntfy (httpx) |
 
 ## Udvikling
 
