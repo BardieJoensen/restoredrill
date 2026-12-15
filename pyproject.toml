@@ -42,8 +42,13 @@ target-version = "py312"
 
 [tool.ruff.lint]
 # E/F: fejl og ubrugt kode, I: sortering af imports, UP: nyere Python-syntaks,
-# B: typiske fejlkilder (flake8-bugbear).
-select = ["E", "F", "I", "UP", "B"]
+# B: typiske fejlkilder (flake8-bugbear), ARG: ubrugte argumenter, ERA: udkommenteret kode.
+select = ["E", "F", "I", "UP", "B", "ARG", "ERA"]
+
+[tool.ruff.lint.per-file-ignores]
+# I tests er et ubrugt argument ofte meningen: en fixture, der laver filer (backup_dir), eller
+# en falsk funktion, der skal have samme argumenter som den rigtige, den erstatter.
+"tests/**" = ["ARG"]
 
 [tool.pyright]
 include = ["src", "tests", "scripts"]
