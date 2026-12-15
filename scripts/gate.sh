@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Kvalitetsporten: ét sted, der kører alle tjek. Er porten rød, bliver der ikke committet.
 #
-#   scripts/gate.sh            alle trin
+#   scripts/gate.sh            alle tre tiers, også en ren klon, wheel'et og Docker-imaget (det, CI kører)
 #   scripts/gate.sh --tier 1   kun de hurtige trin (det, pre-commit kører)
+#   scripts/gate.sh --tier 2   tier 1 og integrationstestene (det, selvtesten kører)
 #
 # Mangler et program, stopper porten med en fejl. Den springer aldrig et trin over,
 # for et trin, der er sprunget over, ligner et bestået trin i en grøn kørsel.
@@ -12,11 +13,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ $# -eq 0 ]]; then
-    tier="all"
-elif [[ $# -eq 2 && "$1" == "--tier" && "$2" == "1" ]]; then
-    tier="1"
+    tier="3"
+elif [[ $# -eq 2 && "$1" == "--tier" && ( "$2" == "1" || "$2" == "2" ) ]]; then
+    tier="$2"
 else
-    echo "usage: scripts/gate.sh [--tier 1]" >&2
+    echo "usage: scripts/gate.sh [--tier 1|2]" >&2
     exit 2
 fi
 
@@ -28,7 +29,7 @@ need() {
 }
 
 need uv
-if [[ "$tier" == "all" ]]; then
+if [[ "$tier" != "1" ]]; then
     need docker
     need restic
     if ! docker info >/dev/null 2>&1; then
@@ -59,4 +60,13 @@ echo "== tier 2: integration tests"
 # pytest svarer med exit-kode 5, hvis ingen tests blev fundet, så et tomt trin er også rødt.
 uv run pytest -q -m integration
 
+if [[ "$tier" == "2" ]]; then
+    echo "gate: tier 1 and 2 green"
+    exit 0
+fi
+
+need git
+need curl
+echo "== tier 3: clean clone, wheel, docker compose"
+scripts/tier3.sh
 echo "gate: all tiers green"
