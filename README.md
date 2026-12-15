@@ -88,8 +88,15 @@ Også efter en afbrydelse bliver stakken og sandkassen fjernet, før programmet 
 Som et program på maskinen, fra en udgivelse på GitHub:
 
 ```bash
-uv tool install git+https://github.com/BardieJoensen/restoredrill@v1.0.0
+uv tool install git+https://github.com/BardieJoensen/restoredrill@v1.0.1
 restoredrill --version
+```
+
+Eller prøv den uden at installere noget, fra TestPyPI. Afhængighederne (httpx, pydantic, rich)
+kommer fra det rigtige PyPI, fordi TestPyPI ikke har dem eller kun har meget gamle versioner:
+
+```bash
+uvx --index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ restoredrill --version
 ```
 
 Selve øvelserne kører på maskinen, fordi de bruger dens Docker og restic. API'et og
