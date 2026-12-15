@@ -4,6 +4,7 @@ Reglerne får det samme indhold, som `docker compose config --format json` giver
 At formen passer med den rigtige Docker, viser test_stack_integration.py.
 """
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -230,3 +231,24 @@ def test_teardown_fails_when_docker_cannot_say_what_is_left(
         stack.down()
 
     assert "could not be listed" in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("sandbox_name", "project"),
+    [
+        ("restoredrill-ab12cd34", "restoredrill-ab12cd34"),
+        ("restoredrill-pyeg8aa_", "restoredrill-pyeg8aa-"),  # fandt selvtesten
+        ("restoredrill-_ab_12cd", "restoredrill--ab-12cd"),
+    ],
+)
+def test_the_project_name_gives_valid_image_names(
+    tmp_path: Path, sandbox_name: str, project: str
+) -> None:
+    # tempfile bruger a-z, 0-9 og "_" i navnet. Compose kalder et bygget image
+    # <projekt>-<tjeneste>, og "restoredrill-pyeg8aa_-web" afviser Docker som navn.
+    stack = Stack(StackConfig(compose_file=tmp_path / "compose.yml"), tmp_path / sandbox_name)
+
+    assert stack.project == project
+    image = f"{stack.project}-web"
+    # Docker: små bogstaver og tal, adskilt af ".", "_", "__" eller en eller flere "-".
+    assert re.fullmatch(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*", image), image

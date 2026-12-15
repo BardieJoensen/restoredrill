@@ -122,7 +122,10 @@ class Stack:
         # Sandkassens navn er tilfældigt og nyt for hver øvelse (restoredrill-xxxxxxxx). Som
         # projektnavn giver det containere, netværk og volumes navne, som intet andet på
         # maskinen har, så oprydningen kun kan ramme det, øvelsen selv har lavet.
-        self.project = sandbox.name
+        # tempfile kan sætte "_" i navnet, og Compose kalder et bygget image <projekt>-<tjeneste>:
+        # "..._-web" er ikke et gyldigt image-navn. "_" bliver derfor til "-". Den tilfældige
+        # del indeholder aldrig "-", så to sandkasser kan stadig ikke få samme projektnavn.
+        self.project = sandbox.name.replace("_", "-")
         self.started = False  # sættes af up(): først derfra er der noget at rive ned
         self.images: list[str] = []  # stakkens images, fundet af validate()
 
