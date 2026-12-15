@@ -12,8 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
-      - name: Installér restic
-        run: sudo apt-get update && sudo apt-get install -y restic
+      - name: Installér restic og rclone
+        run: sudo apt-get update && sudo apt-get install -y restic rclone
       - name: Kør porten
         run: scripts/gate.sh
       - name: Bevis, at porten kan fejle

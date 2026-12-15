@@ -169,6 +169,14 @@ DEFECTS = [
         expect="test_up_fails_when_compose_says_ready_but_a_container_is_not",
     ),
     Defect(
+        name="rclone copies into the remote instead of from it",
+        file="src/restoredrill/sources.py",
+        old='["copy", self.remote, str(target)]',
+        new='["copy", str(target), self.remote]',
+        tier="1",
+        expect="test_rclone.py::test_every_command_is_read_only",
+    ),
+    Defect(
         name="broken backup passes: the demo without its database",
         file="src/restoredrill/demo.py",
         old='(backup / "notes.sqlite").unlink()',

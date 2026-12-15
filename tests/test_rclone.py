@@ -29,8 +29,10 @@ class FakeRclone:
         self.commands.append(command)
         if command[1] == "size":
             return proc.Finished(exit_code=0, stdout=self.size, stderr="")
-        if command[1] == "copy" and self.copy_exit == 0:
-            target = Path(command[-1])
+        target = Path(command[-1])
+        # Kun en kopi ind i sandkassen lægger filer: står argumenterne byttet om, er det sidste
+        # remoten, og så skal testen fejle på kommandoen, ikke på den falske kopi.
+        if command[1] == "copy" and self.copy_exit == 0 and target.parent.is_dir():
             target.mkdir()  # rclone laver selv målmappen
             (target / "a.txt").write_text("a")
             (target / "sub").mkdir()

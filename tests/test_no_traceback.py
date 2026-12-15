@@ -98,6 +98,15 @@ def restic_missing(folder: Path) -> list[str]:
     return with_db(folder, "run", str(drill_file))
 
 
+def rclone_missing(folder: Path) -> list[str]:
+    drill_file = folder / "drill.toml"
+    drill_file.write_text(
+        'name = "nas"\n\n[[sources]]\nname = "data"\nkind = "rclone"\nremote = "nas:backups"\n\n'
+        '[[checks]]\nname = "files"\nkind = "files"\nsource = "data"\npaths = ["a.txt"]\n'
+    )
+    return with_db(folder, "run", str(drill_file))
+
+
 def unwritable_work_folder(folder: Path) -> list[str]:
     # root må skrive overalt, så kun en almindelig bruger kan prøve en mappe uden skriveret.
     assert os.geteuid() != 0, "run the tests as a normal user, not as root"
@@ -158,6 +167,7 @@ CASES = [
     Case("Docker missing", docker_missing, 3, "cannot run docker"),
     Case("invalid compose file", invalid_compose_file, 2, "is not valid: yaml"),
     Case("restic missing", restic_missing, 3, "restic is not installed"),
+    Case("rclone missing", rclone_missing, 3, "rclone is not installed"),
     Case("unwritable work folder", unwritable_work_folder, 3, "cannot create a sandbox"),
     Case("corrupt history database", corrupt_history, 3, "cannot read the history"),
     Case("run into a corrupt history", run_into_corrupt_history, 3, "could not store the run"),

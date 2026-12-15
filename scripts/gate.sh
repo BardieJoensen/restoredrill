@@ -32,6 +32,7 @@ need uv
 if [[ "$tier" != "1" ]]; then
     need docker
     need restic
+    need rclone
     if ! docker info >/dev/null 2>&1; then
         echo "gate: docker is installed, but the daemon cannot be reached" >&2
         exit 1
