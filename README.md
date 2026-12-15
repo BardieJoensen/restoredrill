@@ -66,7 +66,8 @@ Det her virker:
 
 ## Prøv det
 
-Kræver [uv](https://docs.astral.sh/uv/).
+Kræver Linux og [uv](https://docs.astral.sh/uv/). Windows virker ikke: programmet bruger signaler og
+filrettigheder, som Windows ikke har.
 
 ```bash
 git clone https://github.com/BardieJoensen/restoredrill

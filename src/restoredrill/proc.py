@@ -1,4 +1,4 @@
-"""Den ene indgang til programmer uden for Python (docker, og senere restic).
+"""Den ene indgang til programmer uden for Python (docker, restic og rclone).
 
 Alle steder, der skal køre et program, kalder run() her. Så er der ét sted, der sørger for,
 at kommandoen har en tidsgrænse, at dens output bliver gemt i stedet for at ryge i terminalen,

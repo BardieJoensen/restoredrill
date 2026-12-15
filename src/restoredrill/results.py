@@ -11,7 +11,7 @@ from dataclasses import dataclass
 class StepResult:
     """Ét trin i en øvelse: en kilde, der blev hentet, eller et check, der blev kørt."""
 
-    phase: str  # "fetch" eller "check"
+    phase: str  # "fetch", "check" eller "cleanup"
     name: str  # navnet fra drill-filen
     kind: str  # typen fra drill-filen, fx "local" eller "files"
     passed: bool
