@@ -99,6 +99,8 @@ def restic_missing(folder: Path) -> list[str]:
 
 
 def unwritable_work_folder(folder: Path) -> list[str]:
+    # root må skrive overalt, så kun en almindelig bruger kan prøve en mappe uden skriveret.
+    assert os.geteuid() != 0, "run the tests as a normal user, not as root"
     work = folder / "work"
     work.mkdir()
     work.chmod(0o500)  # må læses, men ikke skrives i
@@ -133,21 +135,38 @@ def unknown_command(folder: Path) -> list[str]:
     return ["restore-everything"]
 
 
+def run_number_too_large(folder: Path) -> list[str]:
+    return with_db(folder, "report", "99999999999999999999")
+
+
+def limit_too_large(folder: Path) -> list[str]:
+    return with_db(folder, "history", "--limit", "99999999999999999999")
+
+
+def max_age_too_large(folder: Path) -> list[str]:
+    return with_db(folder, "status", "--max-age-days", "99999999999")
+
+
+# Beskeden er programmets egne ord, ikke en sti, testen selv har givet, så den kun passer,
+# når fejlen er den rigtige.
 CASES = [
-    Case("malformed TOML", malformed_toml, 2, "not valid TOML"),
+    Case("malformed TOML", malformed_toml, 2, "is not valid TOML"),
     Case("unknown key", unknown_key, 2, "colour"),
-    Case("missing drill file", missing_drill_file, 2, "no-such-drill.toml"),
-    Case("drill file is a folder", drill_file_is_a_folder, 2, "drill.toml"),
+    Case("missing drill file", missing_drill_file, 2, "No such file"),
+    Case("drill file is a folder", drill_file_is_a_folder, 2, "Is a directory"),
     Case("Docker not running", docker_not_running, 3, "Docker does not answer"),
-    Case("Docker missing", docker_missing, 3, "docker"),
-    Case("invalid compose file", invalid_compose_file, 2, "is not valid"),
-    Case("restic missing", restic_missing, 3, "restic"),
-    Case("unwritable work folder", unwritable_work_folder, 3, "work"),
-    Case("corrupt history database", corrupt_history, 3, "history"),
+    Case("Docker missing", docker_missing, 3, "cannot run docker"),
+    Case("invalid compose file", invalid_compose_file, 2, "is not valid: yaml"),
+    Case("restic missing", restic_missing, 3, "restic is not installed"),
+    Case("unwritable work folder", unwritable_work_folder, 3, "cannot create a sandbox"),
+    Case("corrupt history database", corrupt_history, 3, "cannot read the history"),
     Case("run into a corrupt history", run_into_corrupt_history, 3, "could not store the run"),
-    Case("report of an unknown run", unknown_run, 2, "999"),
-    Case("--limit that is not a number", limit_that_is_not_a_number, 2, "--limit"),
+    Case("report of an unknown run", unknown_run, 2, "no run 999 in the history"),
+    Case("--limit that is not a number", limit_that_is_not_a_number, 2, "is not a whole number"),
     Case("unknown command", unknown_command, 2, "invalid choice"),
+    Case("run number too large", run_number_too_large, 2, "must be from 1 to"),
+    Case("--limit too large", limit_too_large, 2, "must be from 1 to"),
+    Case("--max-age-days too large", max_age_too_large, 2, "must be from 1 to"),
 ]
 
 

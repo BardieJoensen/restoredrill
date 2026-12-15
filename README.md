@@ -17,16 +17,13 @@ skrivning, en mappe kan mangle i backup-sættet, og ingen ved, hvor lang tid gen
 tager, før den en dag er nødvendig. `restoredrill` gør øvelsen til én kommando, der kan køre
 fra cron, og gemmer hver kørsel som bevis.
 
-Hvad findes i forvejen (undersøgt i december 2026):
-
-- `restic check --read-data` tjekker, at repository'ets data er hele, men ikke at en tjeneste
-  kan starte på dem.
-- restorable (Go) gendanner ét restic-repository og starter én container.
-- restverify (Python) sammenligner gendannede filer med kilden.
-
-Ingen af dem øver en hel tjeneste fra flere kilder, og ingen gemmer historik eller bevis.
-Det er de tre ting, `restoredrill` gør bedre: data fra en mappe eller restic, checks af både
-data og den kørende tjeneste, og en historik med rapport, API og dashboard ovenpå.
+Hvad findes i forvejen? Backup-værktøjerne kan selv tjekke deres backup:
+`restic check --read-data` læser alle data i repository'et og tjekker, at de er hele, og
+duplicitys `verify` sammenligner backup'en med filerne på maskinen. Begge svarer på, om
+backup'en kan læses. Ingen af dem starter tjenesten på det gendannede data, tjekker at den
+svarer, eller gemmer en historik over øvelserne. Det er det, `restoredrill` lægger oveni:
+checks af både data og den kørende tjeneste, data fra en mappe eller restic, og en historik
+med rapport, API og dashboard.
 
 ## Status
 

@@ -1,4 +1,4 @@
-"""Tester, at ingen kode ligger ubrugt: hvert modul bliver importeret eller startet."""
+"""Tester, at ingen kode ligger ubrugt: hvert modul kan nås fra et sted, programmet startes."""
 
 import ast
 from pathlib import Path
@@ -6,17 +6,14 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 PACKAGE = ROOT / "src" / "restoredrill"
 
-# Moduler, som et andet program starter, og stedet, der starter dem.
+# Modulerne, som et andet program starter, og filen, der starter dem.
 STARTED_FROM = {
     "restoredrill.cli": ("pyproject.toml", "restoredrill.cli:main"),
     "restoredrill.api": ("Dockerfile", "restoredrill.api:app_from_environment()"),
     "restoredrill.dashboard.app": ("compose.yml", "src/restoredrill/dashboard/app.py"),
-    # Streamlit viser selv hver fil i pages/ ved siden af app.py som en side.
-    "restoredrill.dashboard.pages.run_details": (
-        "compose.yml",
-        "src/restoredrill/dashboard/app.py",
-    ),
 }
+# Streamlit viser selv hver fil i pages/ ved siden af app.py som en side.
+PAGES = PACKAGE / "dashboard" / "pages"
 
 
 def module_name(path: Path) -> str:
@@ -24,28 +21,44 @@ def module_name(path: Path) -> str:
     return ".".join(path.relative_to(ROOT / "src").with_suffix("").parts)
 
 
-def imported_by_package() -> set[str]:
-    """Alle restoredrill-moduler, som en fil i pakken importerer."""
-    imported: set[str] = set()
-    for path in PACKAGE.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Import):
-                imported.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module is not None:
-                imported.add(node.module)
-                # `from restoredrill import proc` importerer modulet restoredrill.proc
-                imported.update(f"{node.module}.{alias.name}" for alias in node.names)
-    return imported
+def imports_of(path: Path) -> set[str]:
+    """De moduler, filen importerer, også `from restoredrill import proc` og relative imports."""
+    package = module_name(path).rsplit(".", 1)[0]
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            base = node.module or ""
+            if node.level > 0:  # from . import x / from .x import y
+                parent = package.rsplit(".", node.level - 1)[0] if node.level > 1 else package
+                base = f"{parent}.{base}" if base else parent
+            found.add(base)
+            found.update(f"{base}.{alias.name}" for alias in node.names)
+    return found
 
 
-def test_every_module_is_imported_or_started() -> None:
-    imported = imported_by_package()
-    modules = [module_name(path) for path in PACKAGE.rglob("*.py") if path.name != "__init__.py"]
-
+def test_every_module_can_be_reached_from_where_the_program_starts() -> None:
+    files = {module_name(path): path for path in PACKAGE.rglob("*.py")}
+    modules = {name for name in files if not name.endswith("__init__")}
     assert len(modules) > 10, "found too few modules, so the test proves nothing"
-    for module in modules:
-        if module in STARTED_FROM:
-            file, reference = STARTED_FROM[module]
-            assert reference in (ROOT / file).read_text(), f"{file} does not start {module}"
-        else:
-            assert module in imported, f"nothing in the package imports {module}"
+
+    # Hvert startsted skal findes, og noget skal stadig starte det.
+    start: set[str] = set()
+    for module, (file, reference) in STARTED_FROM.items():
+        assert module in modules, f"{module} is listed as started, but does not exist"
+        assert reference in (ROOT / file).read_text(), f"{file} does not start {module}"
+        start.add(module)
+    start.update(module_name(path) for path in PAGES.glob("*.py"))
+
+    # Følg imports fra startstederne. Et modul, som kun død kode importerer, bliver ikke nået.
+    reached: set[str] = set()
+    waiting = list(start)
+    while waiting:
+        module = waiting.pop()
+        if module in reached or module not in files:
+            continue
+        reached.add(module)
+        waiting.extend(imports_of(files[module]))
+
+    assert modules - reached == set(), "nothing that runs uses these modules"
