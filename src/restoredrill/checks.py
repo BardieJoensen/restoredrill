@@ -269,7 +269,7 @@ class ExecCheck(Check):
         output = finished.stdout.strip()
         if finished.exit_code != 0:
             # En kommando, der fejlede, har ikke svaret, uanset hvad den nåede at skrive.
-            details = finished.stderr.strip() or output
+            details = finished.stderr.strip() or output or "no output"
             message = f"exit code {finished.exit_code}: {_shorten(details)}"
             return CheckOutcome(passed=False, message=message)
         if self.expect_stdout is not None and output != self.expect_stdout.strip():

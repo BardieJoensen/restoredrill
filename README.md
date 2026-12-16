@@ -88,7 +88,7 @@ Også efter en afbrydelse bliver stakken og sandkassen fjernet, før programmet 
 Som et program på maskinen, fra en udgivelse på GitHub:
 
 ```bash
-uv tool install git+https://github.com/BardieJoensen/restoredrill@v1.0.2
+uv tool install git+https://github.com/BardieJoensen/restoredrill@v1.0.3
 restoredrill --version
 ```
 
