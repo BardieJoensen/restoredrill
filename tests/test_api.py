@@ -197,6 +197,24 @@ def test_a_history_that_cannot_be_read_is_a_json_503(tmp_path: Path) -> None:
     assert "history" in response.get_json()["error"]
 
 
+def test_an_unexpected_error_is_a_json_500_without_details(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Flask gør en uventet fejl til en InternalServerError. Den er en HTTPException, så
+    # http_error svarer med JSON. Fejlens egen tekst står kun i loggen, ikke i svaret.
+    def broken(*args: object, **kwargs: object) -> None:
+        raise ValueError("a detail only the log may show")
+
+    monkeypatch.setattr(Store, "runs", broken)
+    client = create_app(db, KEY).test_client()
+
+    response = client.get("/api/runs", headers=HEADERS)
+
+    assert response.status_code == 500
+    assert "internal error" in response.get_json()["error"]
+    assert "only the log" not in response.get_data(as_text=True)
+
+
 def flask_paths(app: Flask) -> set[tuple[str, str]]:
     """Alle (metode, sti) i appen, med stierne skrevet som i OpenAPI: <int:run_id> -> {run_id}."""
     found: set[tuple[str, str]] = set()
