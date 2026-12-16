@@ -130,6 +130,7 @@ class Stack:
         self.project = sandbox.name.replace("_", "-")
         self.started = False  # sættes af up(): først derfra er der noget at rive ned
         self.images: list[str] = []  # stakkens images, fundet af validate()
+        self.built_images: list[str] = []  # dem af dem, Compose selv bygger til øvelsen
 
     def _compose(self, arguments: list[str], timeout: float) -> proc.Finished:
         """Kør `docker compose` for denne øvelses projekt og Compose-fil."""
@@ -147,8 +148,14 @@ class Stack:
         if problems:
             lines = "\n".join(f"  {problem}" for problem in problems)
             raise ConfigError(f"compose file {self.compose_file} is refused:\n{lines}")
-        services = resolved["services"].values()
-        self.images = [service["image"] for service in services if "image" in service]
+        services = resolved["services"]
+        # En tjeneste med kun `build` har intet image i Compose-filen. Compose kalder det
+        # image, den bygger, <projekt>-<tjeneste>.
+        self.built_images = [
+            f"{self.project}-{name}" for name, service in services.items() if "image" not in service
+        ]
+        named = [service["image"] for service in services.values() if "image" in service]
+        self.images = named + self.built_images
 
     def up(self) -> str:
         """Start stakken, og vent, til alle tjenester er klar. Rejser StackError ellers.
@@ -211,12 +218,13 @@ class Stack:
         return self._compose(["exec", "-T", service, *command], timeout)
 
     def down(self) -> str:
-        """Fjern alt, stakken har lavet, og spørg Docker, om det er væk. Rejser StackError ellers.
+        """Fjern stakkens containere, netværk og volumes, og spørg Docker, om de er væk.
 
-        --volumes: også dens volumes. --rmi local: også images, Compose har bygget til øvelsen.
+        Rejser StackError, hvis noget er tilbage. --volumes: også dens volumes.
         --timeout 0: containerne stoppes straks, for deres data skal alligevel smides væk.
+        De images, Compose har bygget, bliver liggende til remove_images().
         """
-        arguments = ["down", "--volumes", "--remove-orphans", "--rmi", "local", "--timeout", "0"]
+        arguments = ["down", "--volumes", "--remove-orphans", "--timeout", "0"]
         finished = self._compose(arguments, TEARDOWN)
         if finished.exit_code != 0:
             raise StackError(
@@ -238,6 +246,18 @@ class Stack:
                 found.append(f"{kind[0]}s could not be listed")
             found += [f"{kind[0]} {item}" for item in listed.stdout.split()]
         return found
+
+    def remove_images(self) -> str:
+        """Slet de images, Compose har bygget til øvelsen. Rejser StackError, hvis det fejler.
+
+        Det sker først, når sandkassen er væk, for take_back_sandbox kan have brug for dem.
+        --rmi local: kun images uden eget navn fra `image:`, altså dem, Compose har bygget.
+        """
+        finished = self._compose(["down", "--rmi", "local"], TEARDOWN)
+        if finished.exit_code != 0:
+            reason = proc.last_line(finished.stderr) or "no output"
+            raise StackError(f"the built images were not removed: {reason}")
+        return f"removed {', '.join(self.built_images)}"
 
     def take_back_sandbox(self) -> None:
         """Gør os til ejer af alt i sandkassen igen, så det kan slettes.

@@ -255,6 +255,27 @@ def test_the_project_name_gives_valid_image_names(
     assert re.fullmatch(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*", image), image
 
 
+def test_a_service_that_is_only_built_gets_the_image_name_compose_gives_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # `docker compose config` viser intet image for en tjeneste med kun `build`, men Compose
+    # kalder det byggede image <projekt>-<tjeneste>. Oprydningen skal kende navnet.
+    sandbox = tmp_path / PROJECT
+    config = safe_config(sandbox)
+    config["services"]["worker"] = {"build": {"context": str(tmp_path)}}
+
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        return proc.Finished(exit_code=0, stdout=json.dumps(config), stderr="")
+
+    monkeypatch.setattr(proc, "run", run)
+    stack = Stack(StackConfig(compose_file=tmp_path / "compose.yml"), sandbox)
+
+    stack.validate()
+
+    assert stack.built_images == [f"{PROJECT}-worker"]
+    assert stack.images == ["busybox:1.37", f"{PROJECT}-worker"]
+
+
 def stack_after_up(monkeypatch: pytest.MonkeyPatch, folder: Path, listing: str) -> Stack:
     """En stak, hvor `up --wait` melder exit 0, og `ps` bagefter viser `listing`."""
 

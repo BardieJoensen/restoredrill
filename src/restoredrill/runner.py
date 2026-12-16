@@ -130,13 +130,13 @@ def _start_stack(stack: Stack, steps: list[StepResult]) -> bool:
     # Reglerne tjekkes igen nu, hvor data er hentet: et link i backup'en kan føre et mount
     # ud af sandkassen, og det kan først ses, når data ligger der.
     stack.validate()
-    step = _stack_step("check", stack.up)
+    step = _stack_step("check", "stack", stack.up)
     steps.append(step)
     return step.passed
 
 
-def _stack_step(phase: str, action: Callable[[], str]) -> StepResult:
-    """Kør én handling på stakken (`stack.up` eller `stack.down`), og lav den til et trin.
+def _stack_step(phase: str, name: str, action: Callable[[], str]) -> StepResult:
+    """Kør én handling på stakken (fx `stack.up` eller `stack.down`), og lav den til et trin.
 
     `action` er selve metoden, givet videre uden parenteser, så den først bliver kaldt her,
     hvor tiden måles, og en StackError bliver til et fejlet trin.
@@ -150,7 +150,7 @@ def _stack_step(phase: str, action: Callable[[], str]) -> StepResult:
         passed = False
     return StepResult(
         phase=phase,
-        name="stack",
+        name=name,
         kind="compose",
         passed=passed,
         message=message,
@@ -159,7 +159,7 @@ def _stack_step(phase: str, action: Callable[[], str]) -> StepResult:
 
 
 def _clean_up(sandbox: Path, stack: Stack | None) -> list[StepResult]:
-    """Riv stakken ned, fjern sandkassen, og returnér begge dele som trin.
+    """Riv stakken ned, fjern sandkassen, slet de byggede images, og returnér det som trin.
 
     Mens der ryddes op, bliver STOP_SIGNALS ignoreret. Ellers kunne et utålmodigt ekstra
     Ctrl+C stoppe oprydningen halvvejs og efterlade containere og gendannet data.
@@ -170,7 +170,7 @@ def _clean_up(sandbox: Path, stack: Stack | None) -> list[StepResult]:
     try:
         steps: list[StepResult] = []
         if stack is not None and stack.started:
-            steps.append(_stack_step("cleanup", stack.down))
+            steps.append(_stack_step("cleanup", "stack", stack.down))
         step_start = time.monotonic()
         removed = _remove_sandbox(sandbox, stack)
         steps.append(
@@ -183,6 +183,9 @@ def _clean_up(sandbox: Path, stack: Stack | None) -> list[StepResult]:
                 seconds=time.monotonic() - step_start,
             )
         )
+        # De byggede images til sidst: take_back_sandbox kan have brug for dem til `chown`.
+        if stack is not None and stack.started and stack.built_images:
+            steps.append(_stack_step("cleanup", "images", stack.remove_images))
         return steps
     finally:
         for number, handler in zip(STOP_SIGNALS, old_handlers, strict=True):

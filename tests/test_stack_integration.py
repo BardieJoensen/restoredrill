@@ -365,6 +365,41 @@ expect_stdout = "hello"
     assert_nothing_is_left(tmp_path)
 
 
+def test_root_files_from_a_built_image_are_removed_before_the_image(
+    tmp_path: Path, backup_dir: Path
+) -> None:
+    # Kun `build`, intet `image`: det byggede image er det eneste, `chown` kan køre i. Det må
+    # derfor først slettes, når sandkassen er væk.
+    (tmp_path / "Dockerfile").write_text('FROM busybox:1.37\nCMD ["sleep", "600"]\n')
+    compose = f"""
+services:
+  web:
+    build: .
+    volumes:
+      - ${{RESTOREDRILL_SANDBOX}}/data:/www
+{CLOSED_NETWORK}
+"""
+    # Checket selv skriver som root: en låst mappe, som vi ikke kan slette uden Docker.
+    checks = """
+[[checks]]
+name = "root writes a locked folder"
+kind = "exec"
+service = "web"
+command = ["sh", "-c", "mkdir -m 700 /www/locked && touch /www/locked/x && stat -c %u /www/locked"]
+expect_stdout = "0"
+"""
+
+    exit_code = run_cli(tmp_path, write_stack_drill(tmp_path, compose, checks))
+
+    assert exit_code == 0
+    assert stored_steps(tmp_path)[-3:] == [
+        ("cleanup", "stack", 1),
+        ("cleanup", "sandbox", 1),
+        ("cleanup", "images", 1),
+    ]
+    assert_nothing_is_left(tmp_path)
+
+
 def test_compose_file_that_publishes_a_port_is_refused_before_anything_starts(
     tmp_path: Path, backup_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
