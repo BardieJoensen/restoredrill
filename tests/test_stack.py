@@ -255,6 +255,58 @@ def test_the_project_name_gives_valid_image_names(
     assert re.fullmatch(r"[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*", image), image
 
 
+def validated_stack(monkeypatch: pytest.MonkeyPatch, folder: Path, worker: dict[str, Any]) -> Stack:
+    """En stak efter validate(), hvor Compose-filen har `web` og en tjeneste `worker`."""
+    sandbox = folder / PROJECT
+    config = safe_config(sandbox)
+    config["services"]["worker"] = worker
+
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        return proc.Finished(exit_code=0, stdout=json.dumps(config), stderr="")
+
+    monkeypatch.setattr(proc, "run", run)
+    stack = Stack(StackConfig(compose_file=folder / "compose.yml"), sandbox)
+    stack.validate()
+    return stack
+
+
+def test_a_service_that_is_only_built_gets_the_image_name_compose_gives_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # `docker compose config` viser intet image for en tjeneste med kun `build`, men Compose
+    # kalder det byggede image <projekt>-<tjeneste>. Oprydningen skal kende navnet.
+    stack = validated_stack(monkeypatch, tmp_path, {"build": {"context": str(tmp_path)}})
+
+    assert stack.built_images == [f"{PROJECT}-worker"]
+    assert stack.images == ["busybox:1.37", f"{PROJECT}-worker"]
+
+
+def test_a_built_service_with_its_own_image_name_is_not_removed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Med `image:` ved siden af `build` har imaget et navn, brugeren har valgt. Det bliver.
+    worker = {"build": {"context": str(tmp_path)}, "image": "my-worker:1"}
+    stack = validated_stack(monkeypatch, tmp_path, worker)
+
+    assert stack.built_images == []
+    assert stack.images == ["busybox:1.37", "my-worker:1"]
+
+
+def test_images_that_cannot_be_removed_fail_the_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def run(command: list[str], timeout: float, env: dict[str, str] | None = None) -> proc.Finished:
+        return proc.Finished(exit_code=1, stdout="", stderr="image is in use\n")
+
+    monkeypatch.setattr(proc, "run", run)
+    stack = Stack(StackConfig(compose_file=tmp_path / "compose.yml"), tmp_path / PROJECT)
+
+    with pytest.raises(StackError) as error:
+        stack.remove_images()
+
+    assert "not removed: image is in use" in str(error.value)
+
+
 def stack_after_up(monkeypatch: pytest.MonkeyPatch, folder: Path, listing: str) -> Stack:
     """En stak, hvor `up --wait` melder exit 0, og `ps` bagefter viser `listing`."""
 

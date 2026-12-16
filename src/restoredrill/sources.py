@@ -103,6 +103,8 @@ class LocalSource(Source):
         if not self.path.is_dir():
             raise SourceError(f"backup folder not found: {self.path}")
         try:
+            # Inde i try: en fil, der forsvinder, mens vi måler, er også en fejlet kopiering.
+            self._check_free_space(_folder_size(self.path), target.parent, "copy")
             # symlinks=True kopierer et link som et link i stedet for at følge det ud af backup'en.
             shutil.copytree(self.path, target, symlinks=True)
         except shutil.Error as error:
@@ -307,6 +309,17 @@ def _parse_json(text: str) -> Any:
 def _count_files(folder: Path) -> int:
     """Antallet af filer i en mappe og alle dens undermapper."""
     return sum(1 for path in folder.rglob("*") if path.is_file())
+
+
+def _folder_size(folder: Path) -> int:
+    """Antal bytes i en mappe og alle dens undermapper.
+
+    Et link tæller som selve linket (lstat), også et link til en mappe: copytree kopierer
+    det som et link. En mappe selv tæller ikke med.
+    """
+    return sum(
+        path.lstat().st_size for path in folder.rglob("*") if path.is_symlink() or not path.is_dir()
+    )
 
 
 def _hide(text: str, password: str) -> str:

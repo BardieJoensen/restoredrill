@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "restoredrill API",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "description": "Read-only access to the history of restore drills. Every path under /api needs the header X-API-Key."
   },
   "components": {

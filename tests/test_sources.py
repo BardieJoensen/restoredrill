@@ -3,9 +3,11 @@
 from pathlib import Path
 
 import pytest
+from test_restic import almost_full_disk
 
+from restoredrill import sources
 from restoredrill.config import LocalSourceConfig
-from restoredrill.sources import LocalSource, SourceError
+from restoredrill.sources import LocalSource, SourceError, SourceSetupError
 
 
 def make_source(path: Path) -> LocalSource:
@@ -44,3 +46,19 @@ def test_fetch_reports_a_file_it_may_not_read(tmp_path: Path, backup_dir: Path) 
 def test_fetch_reports_a_missing_backup_folder(tmp_path: Path) -> None:
     with pytest.raises(SourceError, match="not found"):
         make_source(tmp_path / "gone").fetch(tmp_path / "target")
+
+
+def test_too_little_disk_space_is_refused_before_copying(
+    tmp_path: Path, backup_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (backup_dir / "big.bin").write_bytes(b"x" * 2000)  # mere end de 999 bytes, disken har fri
+    monkeypatch.setattr(sources.shutil, "disk_usage", almost_full_disk)
+    target = tmp_path / "sandbox" / "data"
+    target.parent.mkdir()
+
+    with pytest.raises(SourceSetupError) as error:
+        make_source(backup_dir).fetch(target)
+
+    assert "the copy needs" in str(error.value)
+    assert "999 bytes free" in str(error.value)
+    assert not target.exists()
