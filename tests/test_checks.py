@@ -217,3 +217,13 @@ def test_exec_fails_when_the_command_could_not_be_run(tmp_path: Path) -> None:
 
     assert not outcome.passed
     assert "did not finish" in outcome.message
+
+
+def test_exec_without_any_output_says_so(tmp_path: Path) -> None:
+    # `test -s fil` svarer kun med exit-koden. Beskeden må ikke ende med et kolon og intet.
+    answer = proc.Finished(exit_code=1, stdout="", stderr="")
+
+    outcome = exec_check(tmp_path, answer, expect=None).run()
+
+    assert not outcome.passed
+    assert outcome.message == "exit code 1: no output"
