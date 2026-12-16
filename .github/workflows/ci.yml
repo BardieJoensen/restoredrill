@@ -16,5 +16,11 @@ jobs:
           version: "0.12.8"  # samme uv som i Dockerfile
       - name: Installér restic og rclone
         run: sudo apt-get update && sudo apt-get install -y restic rclone
+      - name: Hent Docker-images uden login
+        # Maskinens Docker-login til Docker Hub blev afvist (16. dec.: 401, derefter 429), og
+        # porten henter kun offentlige images. Viser navnene på logins, aldrig hemmelighederne.
+        run: |
+          jq '{credsStore, credHelpers, auths: (.auths // {} | keys)}' ~/.docker/config.json || true
+          docker logout
       - name: Kør porten
         run: scripts/gate.sh
