@@ -314,9 +314,12 @@ def _count_files(folder: Path) -> int:
 def _folder_size(folder: Path) -> int:
     """Antal bytes i en mappe og alle dens undermapper.
 
-    lstat: et link tæller som selve linket, for copytree kopierer det som et link.
+    Et link tæller som selve linket (lstat), også et link til en mappe: copytree kopierer
+    det som et link. En mappe selv tæller ikke med.
     """
-    return sum(path.lstat().st_size for path in folder.rglob("*") if not path.is_dir())
+    return sum(
+        path.lstat().st_size for path in folder.rglob("*") if path.is_symlink() or not path.is_dir()
+    )
 
 
 def _hide(text: str, password: str) -> str:
