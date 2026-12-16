@@ -6,7 +6,8 @@ COPY --from=ghcr.io/astral-sh/uv:0.12.8 /uv /bin/uv
 WORKDIR /app
 # Først kun det, der beskriver afhængighederne: så genbruger Docker laget med de installerede
 # pakker, når kun vores egen kode er ændret.
-COPY pyproject.toml uv.lock README.md ./
+# README.md og LICENSE: pyproject.toml peger på dem, og byggeriet fejler uden dem.
+COPY pyproject.toml uv.lock README.md LICENSE ./
 # --locked: præcis det, der står i uv.lock. --extra web: Flask, gunicorn og Streamlit.
 # --no-dev: ingen testværktøjer i imaget. --no-install-project: vores kode er ikke kopieret endnu.
 RUN uv sync --locked --no-dev --extra web --no-install-project
