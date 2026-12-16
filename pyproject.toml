@@ -1,6 +1,6 @@
 [project]
 name = "restoredrill"
-version = "1.0.2"
+version = "1.0.3"
 description = "Øver gendannelsen af en selvhostet tjeneste fra dens backups og gemmer beviset"
 readme = "README.md"
 authors = [{ name = "BardieJoensen" }]
