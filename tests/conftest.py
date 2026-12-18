@@ -8,6 +8,18 @@ import pytest
 BACKUP_FILES = ["notes.txt", "db/app.sqlite"]
 
 
+@pytest.fixture(autouse=True)
+def default_terminal_width(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fjern COLUMNS og LINES, så tabellen altid har Rich's standardbredde (80) i testene.
+
+    Rich læser de to variabler, når output ikke er en terminal. Er de sat i den skal, testene
+    køres fra, ombrydes tabellens tekst et andet sted, og en test, der leder efter en sætning
+    i output, kan ikke finde den.
+    """
+    monkeypatch.delenv("COLUMNS", raising=False)
+    monkeypatch.delenv("LINES", raising=False)
+
+
 @pytest.fixture
 def backup_dir(tmp_path: Path) -> Path:
     """Lav en mappe, der ligner en backup, med to små filer i."""
