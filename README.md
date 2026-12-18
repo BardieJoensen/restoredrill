@@ -72,9 +72,22 @@ uv run restoredrill run examples/minimal/drill.toml   # kun filer
 uv run restoredrill run examples/stack/drill.toml     # en hel tjeneste (kræver Docker)
 ```
 
-Exit-koden er svaret til cron og scripts: `0` øvelsen bestod, `1` øvelsen fejlede,
-`2` drill-filen, Compose-filen eller argumenterne er forkerte, `3` noget i omgivelserne
-mangler (fx Docker, restic, en adgangskode i miljøet eller plads på disken), `130` øvelsen blev afbrudt (Ctrl+C, SIGTERM eller en lukket terminal).
+Demoen bygger en lille backup af en note-app (en side, en fil og en SQLite-database) i en
+midlertidig mappe og kører alle slags checks på den. `--break database` fjerner databasen,
+og `--break file` ændrer en fil, hvis SHA-256 bliver tjekket. Begge giver exit 1, og tabellen
+siger hvorfor. Demoens kørsler gemmes i `demo-history.db` ved siden af den rigtige historik
+(eller i `--db`), så de aldrig blandes med de rigtige drills.
+
+Exit-koden er svaret til cron og scripts:
+
+| Kode | Betydning |
+|---|---|
+| `0` | Øvelsen bestod |
+| `1` | Øvelsen fejlede |
+| `2` | Drill-filen, Compose-filen eller argumenterne er forkerte |
+| `3` | Noget i omgivelserne mangler, fx Docker, restic, en adgangskode i miljøet eller plads på disken |
+| `130` | Øvelsen blev afbrudt (Ctrl+C, SIGTERM eller en lukket terminal) |
+
 Også efter en afbrydelse bliver stakken og sandkassen fjernet, før programmet slutter.
 
 ## Installér
@@ -112,12 +125,6 @@ kind = "files"
 source = "data"
 paths = ["notes.txt", "config/settings.ini"]
 ```
-
-Demoen bygger en lille backup af en note-app (en side, en fil og en SQLite-database) i en
-midlertidig mappe og kører alle slags checks på den. `--break database` fjerner databasen,
-og `--break file` ændrer en fil, hvis SHA-256 bliver tjekket. Begge giver exit 1, og tabellen
-siger hvorfor. Demoens kørsler gemmes i `demo-history.db` ved siden af den rigtige historik
-(eller i `--db`), så de aldrig blandes med de rigtige drills.
 
 Andre kilder (restic, rclone), flere checks og en hel tjeneste med `[stack]` står i
 [REFERENCE.md](REFERENCE.md). [examples/](examples) har en drill-fil, der kun tjekker filer,
